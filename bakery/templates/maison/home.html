@@ -1,0 +1,19 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maison Crème — The Art of Fine Baking</title>
+<link rel="icon" href="{% static 'maison/1.webp' %}">
+<link rel="stylesheet" href="{% static 'maison/fonts.css' %}">
+<link rel="stylesheet" href="{% static 'maison/site.css' %}">
+<script defer src="{% static 'maison/icons.js' %}"></script>
+<script defer src="{% static 'maison/shop.js' %}"></script>
+</head>
+<body>
+<div style="background:#37251b;color:white;text-align:center;font:13px sans-serif;padding:7px">College demo · Use fictional details only · No real payments or deliveries</div>
+{% csrf_token %}
+<div id="app"><h2 class="center">Maison Crème</h2></div>
+<dialog></dialog><div id="toast" role="status"></div>
+</body></html>

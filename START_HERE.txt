@@ -1,0 +1,29 @@
+Maison Crème | Deploy a separate Django classroom demo
+Keep C:\Projects\Maison_Django and local MySQL unchanged. This copy includes the Step 23 dashboard and Step 25 catalogue. It uses sample records, Neon PostgreSQL and simulated payments. It has a separate admin account and no automatic sync. Do not enter real customer data. Public signup is enabled. This build is for class demonstration, not real sales.
+
+1. Create a new empty PostgreSQL project on https://console.neon.tech/ using the Free plan. Select the default database, click Connect and turn off connection pooling for initial setup. Copy only the connection string starting with postgresql:// when needed. Keep it private. Never send it in chat or save it inside the project.
+
+2. Open PowerShell in the extracted folder containing manage.py. Run each command separately and stop on any error.
+
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+npx --yes vercel@69.4.0 login
+npx --yes vercel@69.4.0 link
+
+Sign in to your own account. Choose your personal scope and create a NEW project. Use a lowercase name such as maison-creme-omkar and the current folder ./ with Django auto-detection. Keep Vercel system environment variables enabled. Do not link to an existing unrelated project.
+
+3. Run the setup helper once from this folder.
+
+.\.venv\Scripts\python.exe provision.py
+
+Paste the raw Neon connection string into the hidden prompt. Confirm the destination before typing YES. The helper creates new tables, adds demo records and 37 products, and prompts for your own Django superuser. Choose a unique password. Check the Vercel project before confirming YES again. The helper saves DATABASE_URL and a random DJANGO_SECRET_KEY as production secrets using Vercel CLI stdin. It does not print them. Clear your clipboard. If only one secret succeeded, stop and check the Vercel project variables before retrying.
+
+4. After the helper prints Ready, run
+
+npx --yes vercel@69.4.0 deploy --prod
+
+Use the project's production domain listed in Vercel Domains. Keep the same project for future deployments. Production secrets are not set on preview deployments. If a custom domain is used, set APP_HOST to its hostname in Production and redeploy.
+
+5. Test the production domain in an incognito browser on another device. Open / and /#collections, check 37 products and the photos, then create a fictional customer and place a demo order. Sign in at /admin/ privately and check the order. Share only the production storefront URL with your teacher. If Vercel requests a login, check project deployment protection before sharing. Keep access keys, screenshots containing personal details and administrator passwords private.
+
+On later deploys, reuse the same linked folder and run only the deploy command. Database setup is not part of the build. A hosting account and active database are necessary to keep the link working. Free-plan limits apply.

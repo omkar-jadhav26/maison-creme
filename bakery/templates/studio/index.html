@@ -1,0 +1,1 @@
+{% extends request.user.is_superuser|yesno:"studio/overview.html,admin/index.html" %}

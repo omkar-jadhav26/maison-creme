@@ -1,0 +1,52 @@
+{% load static maison_metrics %}{% studio_data as d %}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overview · Maison Crème Studio</title>
+<link rel="stylesheet" href="{% static 'maison/fonts.css' %}">
+<link rel="stylesheet" href="{% static 'studio/overview.css' %}">
+<link rel="icon" href="{% static 'maison/1.webp' %}">
+<script defer src="{% static 'maison/icons.js' %}"></script>
+<script defer src="{% static 'studio/chart.js' %}"></script>
+<script defer src="{% static 'studio/overview.js' %}"></script></head>
+<body>
+<button id="shade" aria-label="Close navigation"></button>
+<aside id="rail">
+<div class="brand">Maison Crème<small>Studio</small></div>
+<nav><a class="active" href="{% url 'admin:index' %}" aria-current="page"><i data-lucide="layout-dashboard"></i>Overview</a>
+{% for title,links in d.groups %}<small>{{title}}</small>{% for url,name,icon in links %}<a href="{{url}}"><i data-lucide="{{icon}}"></i>{{name}}</a>{% endfor %}{% endfor %}
+<a href="{% url 'admin:password_change' %}"><i data-lucide="key-round"></i>Change password</a></nav>
+<form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button><i data-lucide="log-out"></i> Log out</button></form>
+</aside>
+<main>
+<header><button id="toggle" aria-label="Toggle navigation" aria-controls="rail"><i data-lucide="menu"></i></button>
+<span class="date">{% now "l, j F Y" %}</span>
+<a href="/" class="shop">View shop <i data-lucide="arrow-up-right"></i></a>
+<a class="avatar" title="Change password" href="{% url 'admin:password_change' %}">{{request.user.username|first|upper}}</a></header>
+<div class="page">
+<div class="row intro"><div><small>Maison Crème / Bakery</small><h1>Overview</h1></div>
+<a class="btn" href="{% url 'admin:bakery_products_add' %}"><i data-lucide="plus"></i>Add product</a></div>
+<section class="cards">
+<a href="{% url 'admin:bakery_payments_changelist' %}"><i data-lucide="wallet"></i>Revenue<strong>{{d.revenue|inr}}</strong><span>Completed payments</span></a>
+<a href="{% url 'admin:bakery_expenses_changelist' %}"><i data-lucide="receipt"></i>Expenses<strong>{{d.costs|inr}}</strong><span>Paid expenses</span></a>
+<a href="{% url 'admin:bakery_orders_changelist' %}"><i data-lucide="shopping-bag"></i>Orders<strong>{{d.count}}</strong><span>{{d.pending}} pending</span></a>
+<a href="{% url 'admin:bakery_customers_changelist' %}"><i data-lucide="users"></i>Customers<strong>{{d.customers}}</strong><span>All customers</span></a>
+<a href="{% url 'admin:bakery_products_changelist' %}"><i data-lucide="croissant"></i>Products<strong>{{d.products}}</strong><span>Catalogue entries</span></a>
+</section>
+<div class="columns">
+<section><div class="row"><h2>Revenue &amp; expenses</h2><select id="period" aria-label="Chart period"><option value="6">6 months</option><option value="12">12 months</option><option value="3">3 months</option></select></div>
+<p><b></b>Revenue &nbsp;&nbsp; <b class="sage"></b>Expenses</p><div class="plot"><canvas id="sales" aria-label="Monthly completed payments and paid expenses"></canvas></div>
+<details><summary>Monthly figures</summary><div id="figures"></div></details></section>
+<section><div class="row"><h2>Order status</h2><a href="{% url 'admin:bakery_orders_changelist' %}">All orders ↗</a></div>
+{% if d.count %}<div class="ring"><canvas id="states"></canvas><div><strong>{{d.count}}</strong>orders</div></div>
+{% for item in d.chart.statuses %}<div class="row legend"><span><b></b>{{item.order_status}}</span>{{item.num}}</div>{% endfor %}{% else %}<p>No orders yet.</p>{% endif %}</section>
+<section><div class="row"><h2>Recent orders</h2><a href="{% url 'admin:bakery_orders_changelist' %}">View all ↗</a></div>
+{% for o in d.orders %}<a class="entry" href="{% url 'admin:bakery_orders_change' o.pk %}"><span>#{{o.pk}}</span><div>{{o.customer.first_name}} {{o.customer.last_name}}<span>{{o.order_date|date:"d M, H:i"}} · {{o.order_type}}</span></div><mark>{{o.order_status}}</mark><em>{{o.final_amount|inr}}</em></a>{% empty %}<p>No orders yet.</p>{% endfor %}</section>
+<section><div class="row"><h2>Low stock</h2><a href="{% url 'admin:bakery_inventory_changelist' %}">{{d.low_count}} alerts ↗</a></div>
+{% for i in d.alerts %}<a class="entry" href="{% url 'admin:bakery_inventory_change' i.pk %}"><div>{{i.ingredient.ingredient_name}}<span>Reorder at {{i.reorder_level|floatformat:"-2"}} {{i.unit}}</span></div><mark class="alert">{{i.quantity_in_stock|floatformat:"-2"}} {{i.unit}}</mark></a>{% empty %}<p>Nothing at or below its reorder level.</p>{% endfor %}
+<a href="{% url 'admin:bakery_purchases_changelist' %}" class="foot">Review purchases →</a></section>
+<section><div class="row"><h2>Recent payments</h2><a href="{% url 'admin:bakery_payments_changelist' %}">View all ↗</a></div>
+{% for p in d.transactions %}<a class="entry" href="{% url 'admin:bakery_payments_change' p.pk %}"><div>Order #{{p.order_id}}<span>{{p.payment_date|date:"d M"}} · {{p.payment_method}}</span></div><mark>{{p.payment_status}}</mark><em>{{p.amount_paid|inr}}</em></a>{% empty %}<p>No payments yet.</p>{% endfor %}</section>
+<section><div class="row"><h2>Best sellers</h2></div><p>Units in completed orders</p>
+{% for p in d.top %}<a class="entry" href="{% url 'admin:bakery_products_change' p.product_id %}"><img alt="" src="{% static 'maison/' %}{{p.cover}}.webp"><div>{{p.product__product_name}}</div>{{p.units}}</a>{% empty %}<p>No completed orders yet.</p>{% endfor %}</section>
+</div><p>Totals cover all recorded dates. Updated {% now "d M Y, H:i T" %} · <a href="{% url 'admin:index' %}">Refresh</a></p>
+</div></main>{{d.chart|json_script:"metrics"}}</body></html>

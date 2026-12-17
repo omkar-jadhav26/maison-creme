@@ -1,0 +1,12 @@
+.env*
+*.key
+*.pem
+*.sqlite3
+*.sql
+.local_key
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vercel/
+public/

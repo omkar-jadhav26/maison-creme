@@ -1,0 +1,176 @@
+const $=s=>document.querySelector(s),app=$('#app'),modal=$('dialog')
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const icon=n=>`<i data-lucide="${n}"></i>`,icons=()=>lucide.createIcons()
+const money=x=>'₹'+Number(x).toLocaleString('en-IN',{maximumFractionDigits:2})
+const label=k=>k.replace(/_id$/,'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())
+const photos=['Country sourdough','Butter croissant','Strawberry layer cake','Pastel macarons','Chocolate chip cookies','Chocolate mousse','Pain au chocolat','Chocolate layer cake','Raspberry cupcake','Chocolate éclair','Fruit tart','Cinnamon roll','Our pâtisserie','Baker kneading dough','Wedding cake','Gift box','Vanilla cake','White bread','Butter cookies','Chocolate donut']
+const img=(i,a=photos[i])=>`<img loading="lazy" src="/static/maison/${i}.webp" alt="${esc(a)}">`
+const link=(url,s,cls='')=>`<a class="${cls}" href="#${url}">${s}</a>`
+const btn=(url,s)=>link(url,s+icon('arrow-up-right'),'btn')
+const ib=(n,fn,title=n)=>`<button aria-label="${title}" onclick="${fn}">${icon(n)}</button>`
+const tag=s=>`<small>${s}</small>`
+let D,route,arg,cart=JSON.parse(localStorage.maisonDjangoBag||'[]'),timer,slide=0
+const product=id=>D.products.find(p=>p.product_id==id),cat=id=>D.categories.find(c=>c.category_id==id)?.name||''
+function toast(s){clearTimeout(timer);$('#toast').textContent=s;timer=setTimeout(()=>$('#toast').textContent='',3400)}
+async function refresh(){let r=await fetch('/api',{cache:'no-store'});if(!r.ok)throw Error('Start the local bakery server.');D=await r.json();cart=cart.filter(x=>product(x.id))}
+async function post(action,data){
+ let file=data instanceof FormData
+ let r=await fetch('/api/'+action,{method:'POST',headers:{'X-CSRFToken':document.querySelector('[name=csrfmiddlewaretoken]').value,...file?{}:{'Content-Type':'application/json'}},body:file?data:JSON.stringify(data)})
+ if(r.status===403)throw Error('Refresh the page and sign in again.');let v=await r.json();if(!r.ok)throw Error(v.error);return v
+}
+function popup(s){modal.innerHTML=ib('x','modal.close()','Close')+s;modal.showModal();modal.scrollTop=0;icons()}
+modal.onclick=e=>{if(e.target===modal&&e.clientX<modal.getBoundingClientRect().left)modal.close()}
+const navs={home:'Home',collections:'Collections',story:'Our Story',cakes:'Custom Cakes',gallery:'Gallery',contact:'Contact'}
+const nav=()=>Object.entries(navs).map(([k,v])=>link(k,v,route===k?'current':'')).join('')
+const brand=link('home','Maison Crème','brand')
+function header(){
+ return `<div class="notice">${icon('wheat')} Freshly baked daily <b>✦</b> Enjoy 10% off orders of ₹2,000 or more</div>
+ <header>${ib('menu','popup(nav())','Menu')}${brand}<nav>${nav()}</nav><div class="tools">${['search','account','bag'].map((k,i)=>link(k,icon(['search','user-round','shopping-bag'][i])+(i==2?'<sup>'+cart.reduce((a,b)=>a+b.qty,0)+'</sup>':'')+`<span class="sr">${k}</span>`)).join('')}</div></header>`
+}
+const address='14 Rose Lane, Bandra West, Mumbai',hours='Every day · 8 am – 9 pm'
+function footer(){return `<footer><div>${brand}<p>The Art of Fine Baking</p><p>${address}<br>${hours}<br>bonjour@maisoncreme.example</p></div><div>${tag('Explore')}${nav()}</div><div>${tag('Your visit')}${link('account','My account')}${link('orders','Track an order')}${link('feedback','Leave feedback')}<a href="/admin/">Maison Crème Studio</a></div><div>${tag('Letters from the Maison')}<p>Seasonal menus and news from the kitchen.</p><form data-action="newsletter"><input type="email" name="email" aria-label="Email address" required placeholder="Your email address"><button class="btn">Subscribe</button></form><p>${icon('instagram')} &nbsp; ${icon('facebook')} &nbsp; @maisoncreme</p></div></footer>`}
+function home(){
+ return `<section class="hero"><picture><source media="(max-width:600px)" srcset="/static/maison/small.webp"><img src="/static/maison/hero.webp" alt="Golden croissants fresh from the oven"></picture>
+ <div class="intro"><small>The Art of Fine Baking</small><h1>An Art. A Passion.<br><em>A Taste of Paris.</em></h1>
+ <p>Handcrafted pastries, timeless recipes and extraordinary moments, baked fresh every day.</p>
+ <div class="actions">${link('collections','Explore Our Collection '+icon('arrow-right'),'btn gold')}${link('story','Discover Our Story','under')}</div></div>
+ <div class="base"><a href="#signature" onclick="event.preventDefault();$('#signature').scrollIntoView()">${icon('arrow-down')} Scroll to explore</a><div class="tools"><span id="number">01</span><progress value="1" max="3"></progress>03 ${ib('arrow-left','advance(-1)','Previous slide')}${ib('arrow-right','advance(1)','Next slide')}</div></div></section>
+ <section class="wrap center" id="signature">${tag('The bakery')}<h2>Signature <em>Collections</em></h2><div class="mosaic">${D.categories.filter(c=>D.products.some(p=>p.category_id==c.category_id)).map((c,i)=>link('collections/'+c.category_id,img(D.products.find(p=>p.category_id===c.category_id)?.photo??12)+`<strong>${esc(c.name)} ${icon('arrow-up-right')}</strong>`)).join('')}</div></section>
+ ${storyBlock()}<section class="wrap">${tag('From the counter')}<h2>Signature Creations</h2>${cards(D.products.slice().sort((a,b)=>Number(b.bestseller)-Number(a.bestseller)).slice(0,4))}</section>
+ <section class="season">${img(19)}<div>${tag('The seasonal edit')}<h2>Chocolate mornings</h2><p>A soft ring of dough finished with a glossy chocolate glaze.</p>${btn('collections/5','Shop desserts')}</div></section>
+ ${cakeBlock()}<section class="craft wrap center">${tag('In the kitchen')}<h2>Behind the Craft</h2>${[13,6,15].map(i=>img(i)).join('')}</section>
+ <section class="quotes wrap center">${tag('Kind words')}<h2>At our tables</h2><div class="grid">${['The croissant shattered into a hundred buttery flakes. Worth the early train.','Our anniversary cake came dressed in the prettiest fresh berries.','The dark chocolate mousse is the one I keep coming back for.'].map((s,i)=>`<article>★★★★★<h3>“${s}”</h3>${['Aarav Naik','Ananya Sawant','Rohan Kadam'][i]}</article>`).join('')}</div></section>
+ <section class="wrap center"><h2>Life at the Maison</h2>${gallery([8,12,9,3])}${btn('gallery','Visit the gallery')}</section>`
+}
+function advance(n){
+ slide=(slide+n+3)%3
+ $('.hero picture').innerHTML=slide?img(slide===1?2:3):'<img src="/static/maison/hero.webp" alt="Croissants">'
+ $('.intro h1').innerHTML=['An Art. A Passion.<br><em>A Taste of Paris.</em>','A little joy.<br><em>Layer by layer.</em>','Six colours.<br><em>One little box.</em>'][slide]
+ $('#number').textContent='0'+(slide+1);$('progress').value=slide+1
+}
+function split(i,s){return `<section class="split">${img(i)}<div>${s}</div></section>`}
+function storyBlock(){return split(12,tag('The Maison Crème experience')+'<h2>Parisian roots.<br><em>Mumbai mornings.</em></h2><p>Our day starts before sunrise. We fold cold butter into dough, let the loaves rise slowly and fill the counter one small batch at a time.</p>'+btn(route=='story'?'collections':'story',route=='story'?'Browse the counter':'Our story'))}
+function cakeBlock(){return split(14,tag('Made for you')+'<h2>Bespoke celebration cakes</h2><p>From the first sketch to the last sugar rose, every detail begins with your occasion.</p>'+btn('cakes','Design your cake'))}
+function gallery(list){return `<div class="gallery">${list.map(i=>`<button onclick="light(${i})">${img(i)}</button>`).join('')}</div>`}
+function light(i){popup(img(i)+`<div class="row">${ib('chevron-left','light('+(i+15)%16+')')}${photos[i]}${ib('chevron-right','light('+(i+1)%16+')')}</div>`)}
+function cards(list){return `<div class="grid">${list.map(p=>`<article><div class="pic">${link('product/'+p.product_id,img(p.photo,p.name))}${ib('eye','quick('+p.product_id+')','Quick view')}</div>${tag(esc(cat(p.category_id)))}<h3>${link('product/'+p.product_id,esc(p.name))}</h3><p>${esc(p.description)}</p><div class="row"><b>${money(p.price)}</b>${p.availability=='Available'?`<button class="under" onclick="add(${p.product_id})">Add to bag ＋</button>`:'Sold out'}</div></article>`).join('')||'<p>No matching creations. Try another filter.</p>'}</div>`}
+function quick(i){let p=product(i);popup(img(p.photo)+`<h2>${esc(p.name)}</h2><p>${esc(p.description)}</p>${btn('product/'+i,'View details · '+money(p.price))}`)}
+function catalog(){return `<section class="wrap">${tag('Fresh from our ovens')}<h1>${route=='search'?'Search the Maison':'Our Collections'}</h1>
+<div class="filters"><input id="query" aria-label="Search" placeholder="Search pastries, cakes…" oninput="filterShop()"><select aria-label="Category" id="category" onchange="filterShop()"><option value="">All collections</option>${D.categories.map(c=>`<option value="${c.category_id}" ${arg==c.category_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select><input type="number" min="0" id="price" placeholder="Max ₹" aria-label="Maximum price" oninput="filterShop()"><select id="sort" aria-label="Sort" onchange="filterShop()"><option>Featured</option><option>Price ↑</option><option>Price ↓</option><option>Available only</option></select></div><div id="results"></div></section>`}
+function filterShop(){
+ let k=$('#sort').selectedIndex,v=$('#category').value
+ let list=D.products.filter(p=>(!v||v==p.category_id)&&p.price<=Number($('#price').value||Infinity)&&[p.name,p.description,cat(p.category_id)].join(' ').toLowerCase().includes($('#query').value.toLowerCase())&&(k!=3||p.availability=='Available'))
+ if(k==1||k==2)list.sort((a,b)=>(a.price-b.price)*(k==1?1:-1))
+ $('#results').innerHTML=cards(list);icons()
+}
+function detail(p){
+ if(!p)return catalog()
+ return `<section class="split"><div class="images">${[...p.gallery,15,13].map(i=>img(i)).join('')}</div><div>${tag(esc(cat(p.category_id))+' · '+p.availability)}<h1>${esc(p.name)}</h1><h3>${money(p.price)}</h3><p>${esc(p.description)}</p>
+ <details><summary>Ingredients & allergens</summary><p>${esc(p.ingredients)}<br>Allergen information · ${esc(p.allergens)}. Shared kitchen.</p></details>
+ <form data-action="add">${p.customizable?field('inscription','?', '', 'Cake message (optional)'):''}<label>Quantity<input type="number" min="1" max="99" required name="qty" value="1"></label><button class="btn" ${p.availability!='Available'?'disabled':''}>Add to bag</button></form><p>Swipe or scroll for more images →</p></div></section><section class="wrap"><h2>You may also like</h2>${cards(D.products.filter(x=>x!==p).sort((a,b)=>(b.category_id==p.category_id)-(a.category_id==p.category_id)).slice(0,4))}</section>`
+}
+function persist(){localStorage.maisonDjangoBag=JSON.stringify(cart);if($('sup'))$('sup').textContent=cart.reduce((a,b)=>a+b.qty,0)}
+function add(id,qty=1,note=''){
+ let x=cart.find(x=>x.id==id&&x.note==note)
+ if((x?.qty||0)+qty>99)return toast('Maximum quantity is 99.')
+ if(x)x.qty+=qty;else cart.push({id,qty,note})
+ persist();toast('Added to your bag')
+}
+function change(i,d){cart[i].qty+=d;if(cart[i].qty<=0)cart.splice(i,1);else cart[i].qty=Math.min(99,cart[i].qty);persist();render()}
+function totals(){
+ let sub=cart.reduce((s,x)=>s+Math.round(product(x.id).price*100)*x.qty,0),discount=sub>=200000?Math.round(sub/10):0,tax=Math.round((sub-discount)/20)
+ return {Subtotal:sub/100,Discount:-discount/100,'Demo tax (5%)':tax/100,Total:(sub-discount+tax)/100}
+}
+function bag(check=false){
+ if(!cart.length)return split(15,'<h2>Your bag is empty</h2>'+btn('collections','Explore collections'))
+ let m=D.me||{}
+ return `<section class="wrap"><h1>${check?'Checkout':'Your shopping bag'}</h1><div class="columns"><div>${cart.map((x,i)=>`<div class="line">${img(product(x.id).photo)}<div>${esc(product(x.id).name)} × ${x.qty}<br>${esc(x.note)} ${money(product(x.id).price*x.qty)}</div>${check?'':ib('minus','change('+i+',-1)')+ib('plus','change('+i+',1)')+ib('trash-2','change('+i+',-100)','Remove')}</div>`).join('')}
+ ${check?form('checkout',field('name','text',m.first_name+' '+m.last_name)+field('phone','text',m.phone)+field('service','Takeaway|Delivery')+field('address','long?',[m.street_address,m.city,m.postal_code].filter(Boolean).join(', '),'Address for delivery')+field('method','Cash|UPI|Card')+'<p>Simulation only. No money will be taken.</p>','Place demo order'):''}</div>
+ <aside><h3>Order summary</h3>${Object.entries(totals()).map(([k,v])=>`<p class="row">${k}<b>${money(v)}</b></p>`).join('')}${check?link('bag','Edit bag','under'):btn('checkout','Checkout')}</aside></div></section>`
+}
+function field(k,type='text',v='',title=label(k)){
+ let t=type.replace('?',''),req=type.endsWith('?')?'':'required',attrs=`name="${k}" ${req}`,options
+ if(t.includes('|'))options=t.split('|').map(s=>[s,s])
+ if(options&&v!==''&&v!=null&&!options.some(([id])=>id==v))options.push([v,v]);if(t.startsWith('@'))options=D.studio[t.slice(1)].map(r=>[idOf(t.slice(1),r),describe(t.slice(1),r)])
+ if(k=='image_path')options=photos.map((s,i)=>[i+'.webp',s]);if(t=='photo')options=photos.map((s,i)=>[i,s])
+ let numeric=['int','rating','money','integer'].includes(t)
+ let input=options?`<select ${attrs}><option value="">Choose…</option>${options.map(([id,s])=>`<option value="${esc(id)}" ${v==id&&v!==''?'selected':''}>${esc(s)}</option>`).join('')}</select>`:t=='long'?`<textarea ${attrs} maxlength="4000">${esc(v)}</textarea>`:`<input ${attrs} type="${numeric?'number':t||'text'}" value="${esc(v)}" ${numeric?(t=='integer'?'min="0"':t=='money'?'step=".01" min="0"':'min="1"'):'maxlength="255"'} ${t=='rating'?'max="5"':''} ${t=='password'?'minlength="8"':''}>`
+ return `<label>${esc(title)}${input}</label>`
+}
+function form(a,s,b){return `<form data-action="${a}">${s}<button class="btn">${b}</button></form>`}
+const contactFields=()=>field('name')+field('email','email')
+function cakes(){return split(14,tag('The cake atelier')+'<h1>Your celebration</h1>'+form('cake_requests',contactFields()+field('occasion','Birthday|Anniversary|Wedding|Other')+field('flavour','Chocolate|Vanilla|Strawberry|Pistachio')+field('size','500 g|1 kg|2 kg|3 kg|Custom')+field('design','long')+field('instructions','long?')+'<label>Reference image · under 3 MB<input type="file" name="reference" accept="image/png,image/jpeg,image/webp"></label>'+field('required_on','date'),'Send cake request'))}
+function account(register=false){
+ let m=D.me||{},profile=!!D.me
+ let inputs=(register||profile?field('first_name','text',m.first_name)+field('last_name','text',m.last_name)+field('phone','text',m.phone):'')+field('email','email',m.email)+(profile?['street_address','city','postal_code'].map(k=>field(k,'?',m[k])).join(''):field('password','password'))
+ return split(profile?12:15,tag('My Maison')+'<h1>'+(profile?'Bonjour, '+esc(m.first_name):register?'Create account':'Welcome back')+'</h1>'+(profile?link('orders','Order history & tracking','under')+' · '+link('feedback','Feedback','under'):'')+form(profile?'profile':register?'register':'login',inputs,profile?'Save profile':register?'Register':'Sign in')+(profile?logout:register?link('login','Already registered? Sign in','under'):link('register','Create an account','under')))
+}
+const logout='<button class="under" onclick="signout()">Sign out</button>'
+async function signout(){sessionStorage.removeItem('next');await post('logout',{});await refresh();go('home')}
+function orders(){
+ let list=D.orders.slice().reverse().filter(o=>!arg||o.order_id==arg)
+ return `<section class="wrap narrow">${tag('My Maison')}<h1>${route=='confirmed'?'Order confirmed':arg?'Track your order':'Order history'}</h1>${list.map(o=>{
+ let id=o.order_id,delivery=D.deliveries.find(d=>d.order_id==id)
+ return `<aside><div class="row"><h3>Order #${id}</h3><b>${esc(o.status)}</b></div><p>${o.ordered_on} · ${esc(o.service)} · ${money(o.total)}</p>${arg?`<progress value="${['Cancelled','Pending','Processing','Baking','Ready','Completed'].indexOf(o.status)}" max="5"></progress><p>${delivery?'Delivery · '+esc(delivery.status)+' · '+esc(delivery.tracking)+' · '+esc(delivery.address):'Pickup · '+address}</p>${D.order_items.filter(x=>x.order_id==id).map(x=>`<div class="line">${img(product(x.product_id).photo)}${esc(product(x.product_id).name)} × ${x.quantity} ${esc(x.inscription)}</div>`).join('')}${D.payments.filter(x=>x.order_id==id).map(x=>`<p>Demo payment · ${esc(x.method)} · ${esc(x.status)}</p>`).join('')}${link('orders','All orders','under')} · ${link('feedback','Leave feedback','under')}`:btn('track/'+id,'Track order')}</aside>`}).join('')||'<p>No orders found.</p>'}${btn('collections','Continue shopping')}</section>`
+}
+function feedback(){
+ let ids=D.orders.filter(o=>!D.customer_feedback.some(x=>x.order_id===o.order_id))
+ return split(8,'<h1>Share your experience</h1>'+(ids.length?form('feedback','<label>Order<select name="order_id">'+ids.map(o=>`<option value="${o.order_id}">#${o.order_id} · ${o.ordered_on}</option>`).join('')+'</select></label>'+field('rating','rating',5,'Rating out of 5')+field('review','long'),'Send feedback'):'<p>No orders awaiting feedback.</p>'+btn('orders','Order history')))
+}
+function page(){
+ if(['orders','feedback','checkout','track','confirmed'].includes(route)&&!D.me){sessionStorage.next=location.hash.slice(1);return account()}
+ switch(route){
+ case 'collections':case 'search':return catalog()
+ case 'product':return detail(product(arg))
+ case 'bag':case 'checkout':return bag(route=='checkout')
+ case 'cakes':return cakes()
+ case 'story':return storyBlock()+split(13,tag('Our method')+'<h2>Time is an ingredient</h2><p>We rest our dough overnight so each loaf develops a deeper flavour. The next morning, we shape each piece by hand and bake in small batches.</p>'+btn('gallery','Inside the Maison'))
+ case 'gallery':return '<section class="wrap center">'+tag('A photo journal')+'<h1>Inside the Maison</h1>'+gallery([12,3,9,13,14,6,8,10,7,0,15,5])+'</section>'
+ case 'contact':return split(12,'<h1>Visit us</h1><p>'+address+'<br>'+hours+'<br>bonjour@maisoncreme.example</p>'+form('messages',contactFields()+field('message','long'),'Send message'))
+ case 'login':case 'register':case 'account':return account(route=='register')
+ case 'orders':case 'track':case 'confirmed':return orders()
+ case 'feedback':return feedback()
+ default:return home()
+ }
+}
+function go(url){if(location.hash=='#'+url)render();else location.hash=url}
+document.addEventListener('submit',async e=>{
+ e.preventDefault()
+ let f=e.target,a=f.dataset.action,data=new FormData(f),d=Object.fromEntries(data),b=f.querySelector('button.btn')
+ if(a=='add'){add(+arg,+d.qty,d.inscription);return}
+ b.disabled=true
+ try{
+ 
+ let r=await post(a,a=='cake_requests'?data:a=='checkout'?{...d,items:cart,total:totals().Total}:d)
+ if(a=='checkout'){cart=[];persist()}
+ await refresh()
+ if(a=='checkout')go('confirmed/'+r.id)
+
+ else if(['login','register'].includes(a)){go(sessionStorage.next||'account');sessionStorage.removeItem('next')}
+ else {f.reset();if(a!='newsletter')render();toast(({messages:'Message received',newsletter:'You’re on the list',cake_requests:'Cake request received',profile:'Profile saved',feedback:'Thank you for your review'})[a]||'Saved')}
+ }catch(err){toast(err.message);if(modal.open&&modal.querySelector('output'))modal.querySelector('output').textContent=err.message}
+ finally{b.disabled=false}
+})
+function render(){
+ modal.close();slide=0
+ ;[route,arg]=(location.hash.slice(1)||'home').split('/')
+ document.body.className=route=='home'?'landing':route=='studio'?'admin':''
+ window.scrollTo(0,0)
+ app.innerHTML=header()+'<main>'+page()+'</main>'+footer()
+ if($('#results'))filterShop()
+ if(route=='search')$('#query').focus()
+ if(route=='studio')location.replace('/admin/')
+ icons();sticky()
+}
+function sticky(){document.body.classList.toggle('scrolled',scrollY>36)}
+window.onscroll=sticky
+window.onhashchange=async()=>{try{await refresh();render()}catch(e){toast(e.message);console.error(e)}}
+document.addEventListener('click',e=>{if(e.target.closest('a'))modal.close()})
+let touchX
+document.addEventListener('touchstart',e=>touchX=e.touches[0].clientX,{passive:true})
+document.addEventListener('touchend',e=>{
+ let dx=touchX-e.changedTouches[0].clientX
+ if(Math.abs(dx)>65){if(e.target.closest('.hero'))advance(dx>0?1:-1);if(modal.open&&modal.querySelector('.row'))modal.querySelectorAll('.row button')[dx>0?1:0].click()}
+})
+
+window.onhashchange()
