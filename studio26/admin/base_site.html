@@ -1,0 +1,37 @@
+{% extends "admin/base.html" %}
+{% load static maison_ui %}
+{% block title %}{{ title }} · Maison Crème Studio{% endblock %}
+{% block dark-mode-vars %}{% endblock %}
+{% block responsive %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'maison/fonts.css' %}">
+<link rel="stylesheet" href="{% static 'studio/admin26.css' %}">
+<script defer src="{% static 'maison/icons.js' %}"></script>
+<script defer src="{% static 'studio/admin26.js' %}"></script>
+{% endblock %}
+{% block branding %}
+{% if has_permission and is_nav_sidebar_enabled %}<button id="mc-menu" type="button" aria-controls="mc-side" aria-label="Toggle navigation" aria-expanded="true"><i data-lucide="menu"></i></button>{% endif %}
+<a class="word" href="{% url 'admin:index' %}">Maison Crème <span>Studio</span></a>
+{% endblock %}
+{% block welcome-msg %}<strong>{% firstof user.get_short_name user.get_username %}</strong>{% endblock %}
+{% block userlinks %}
+{% if site_url %}<a href="{{ site_url }}">View shop ↗</a>{% endif %}
+{% if user.has_usable_password %}<a href="{% url 'admin:password_change' %}">Change password</a>{% endif %}
+<form id="logout-form" method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
+{% endblock %}
+{% block nav-sidebar %}
+{% if has_permission %}
+<nav id="mc-side" aria-label="Studio navigation">
+<a href="{% url 'admin:index' %}"><i data-lucide="layout-dashboard"></i>Overview</a>
+<input type="search" id="mc-find" placeholder="Find a page…" aria-label="Find a page">
+{% studio_menu available_apps as groups %}
+{% for title,links in groups %}<section><h2>{{ title }}</h2>
+{% for m,icon in links %}<a href="{{ m.admin_url }}"{% if m.admin_url in request.path %} aria-current="page"{% endif %}><i data-lucide="{{ icon }}"></i>{{ m.name }}</a>{% endfor %}</section>{% endfor %}
+</nav>
+{% endif %}
+{% endblock %}
+{% block content_title %}
+{% if cl %}<div class="mc-label">Bakery management</div><h1>{{ cl.opts.verbose_name_plural|capfirst }} <span>{{ cl.result_count }}</span></h1>
+{% studio_photos cl as photos %}{{ photos|json_script:"mc-images" }}
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}
