@@ -111,7 +111,7 @@ function orders(){
  let list=D.orders.slice().reverse().filter(o=>!arg||o.order_id==arg)
  return `<section class="wrap narrow">${tag('My Maison')}<h1>${route=='confirmed'?'Order confirmed':arg?'Track your order':'Order history'}</h1>${list.map(o=>{
  let id=o.order_id,delivery=D.deliveries.find(d=>d.order_id==id)
- return `<aside><div class="row"><h3>Order #${id}</h3><b>${esc(o.status)}</b></div><p>${o.ordered_on} · ${esc(o.service)} · ${money(o.total)}</p>${arg?`<progress value="${['Cancelled','Pending','Processing','Baking','Ready','Completed'].indexOf(o.status)}" max="5"></progress><p>${delivery?'Delivery · '+esc(delivery.status)+' · '+esc(delivery.tracking)+' · '+esc(delivery.address):'Pickup · '+address}</p>${D.order_items.filter(x=>x.order_id==id).map(x=>`<div class="line">${img(product(x.product_id).photo)}${esc(product(x.product_id).name)} × ${x.quantity} ${esc(x.inscription)}</div>`).join('')}${D.payments.filter(x=>x.order_id==id).map(x=>`<p>Demo payment · ${esc(x.method)} · ${esc(x.status)}</p>`).join('')}${link('orders','All orders','under')} · ${link('feedback','Leave feedback','under')}`:btn('track/'+id,'Track order')}</aside>`}).join('')||'<p>No orders found.</p>'}${btn('collections','Continue shopping')}</section>`
+ return `<aside><div class="row"><h3>Order #${id}</h3><b>${esc(o.status)}</b></div><p>${o.ordered_on} · ${esc(o.service)} · ${money(o.total)}</p><p><a class="under" href="/invoice/${id}/" download>Download invoice (PDF)</a> ${navigator.share && navigator.canShare ? ` · <button type="button" class="under" data-share-invoice="${id}">Share PDF</button>` : ''}</p>${arg?`<progress value="${['Cancelled','Pending','Processing','Baking','Ready','Completed'].indexOf(o.status)}" max="5"></progress><p>${delivery?'Delivery · '+esc(delivery.status)+' · '+esc(delivery.tracking)+' · '+esc(delivery.address):'Pickup · '+address}</p>${D.order_items.filter(x=>x.order_id==id).map(x=>`<div class="line">${img(product(x.product_id).photo)}${esc(product(x.product_id).name)} × ${x.quantity} ${esc(x.inscription)}</div>`).join('')}${D.payments.filter(x=>x.order_id==id).map(x=>`<p>Demo payment · ${esc(x.method)} · ${esc(x.status)}</p>`).join('')}${link('orders','All orders','under')} · ${link('feedback','Leave feedback','under')}`:btn('track/'+id,'Track order')}</aside>`}).join('')||'<p>No orders found.</p>'}${btn('collections','Continue shopping')}</section>`
 }
 function feedback(){
  let ids=D.orders.filter(o=>!D.customer_feedback.some(x=>x.order_id===o.order_id))
@@ -174,3 +174,18 @@ document.addEventListener('touchend',e=>{
 })
 
 window.onhashchange()
+
+document.addEventListener('click', async event => {
+ const button = event.target.closest('[data-share-invoice]')
+ if (!button) return
+ const id = button.dataset.shareInvoice
+ try {
+  const response = await fetch('/invoice/' + id + '/', {cache:'no-store'})
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('application/pdf')) throw Error()
+  const file = new File([await response.blob()], 'MC-' + id.padStart(6,'0') + '.pdf', {type:'application/pdf'})
+  if (!navigator.canShare({files:[file]})) throw Error()
+  await navigator.share({files:[file], title:'Maison Crème invoice'})
+ } catch (error) {
+  if (error.name !== 'AbortError') alert('Download the PDF and attach it manually in WhatsApp or email.')
+ }
+})

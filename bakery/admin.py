@@ -131,7 +131,14 @@ class DeliveryStatusForm(StatusForm):
 @admin.register(m.Orders)
 class OrdersAdmin(WorkflowAdmin):
     form = OrderStatusForm
-    list_display = ('order_id', 'order_date', 'customer', 'order_type', 'final_amount', 'payment_status', 'order_status')
+    list_display = ('order_id', 'order_date', 'customer', 'order_type', 'final_amount', 'payment_status', 'order_status', 'invoice_pdf')
+
+    @admin.display(description="Invoice")
+    def invoice_pdf(self, obj):
+        from django.urls import reverse
+        from django.utils.html import format_html
+        return format_html('<a href="{}">PDF</a>', reverse("maison_invoice", args=[obj.pk]))
+
     search_fields = ('=order_id', 'customer__first_name', 'customer__last_name', 'customer__email')
     list_filter = ('order_type', 'order_status', 'payment_status', 'order_date')
     editable_fields = ('order_status', 'employee')

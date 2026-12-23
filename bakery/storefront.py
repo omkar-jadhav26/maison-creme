@@ -142,6 +142,8 @@ def checkout(customer, d):
     if address:
         insert(m.Deliveries, order=order, customer=customer, tracking_code='DEL-'+token_hex(8),
                delivery_address=address, scheduled_date=today())
+    from .invoices import email_invoice
+    transaction.on_commit(lambda: email_invoice(order.pk, customer.email))
     return order.pk
 
 

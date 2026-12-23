@@ -3,3 +3,4 @@ psycopg[binary]>=3.2,<4
 certifi
 Pillow>=11.3
 tzdata
+reportlab>=4.4.10,<5
