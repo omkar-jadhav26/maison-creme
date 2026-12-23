@@ -80,7 +80,7 @@ def catalogue(request):
         customer = a.customer
         payload['me'] = {k: getattr(customer, k) for k in PROFILE}
         orders = m.Orders.objects.filter(customer=customer).order_by('pk')
-        payload['orders'] = [dict(order_id=o.pk, ordered_on=o.order_date.date(), service=o.order_type,
+        payload['orders'] = [dict(order_id=o.pk, ordered_on=o.order_date.astimezone(ZoneInfo('Asia/Kolkata')).date(), service=o.order_type,
                                   total=float(o.final_amount), status=o.order_status) for o in orders]
         payload['order_items'] = [dict(order_id=i.order_id, product_id=i.product_id, quantity=i.quantity,
                                        inscription=i.special_instructions)
