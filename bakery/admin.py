@@ -78,13 +78,34 @@ class EmployeesAdmin(BakeryAdmin):
 
 
 # Maison Creme Step 21: validate admin edits without altering the MySQL schema.
-from datetime import datetime
-from zoneinfo import ZoneInfo
 from django import forms
+from . import workflow
 
-ORDER_STATES = ("Pending", "Processing", "Baking", "Ready", "Completed", "Cancelled")
-DELIVERY_STATES = ("Scheduled", "Assigned", "Out for Delivery", "Delivered",
-                   "Rescheduled", "Cancelled")
+ORDER_STATES = workflow.ORDERS
+DELIVERY_STATES = workflow.DELIVERIES
+
+
+class LinkedAdmin(WorkflowAdmin):
+    def get_form(self, request, obj=None, **kwargs):
+        base = super().get_form(request, obj, **kwargs)
+        class AuthorizedForm(base):
+            def clean(self):
+                data = super().clean()
+                if self.errors:
+                    return data
+                workflow.prepare(self, data)
+                order, delivery, payment, new, target, cash, notify = self.plan
+                if payment and not request.user.has_perm("bakery.change_payments"):
+                    raise forms.ValidationError("Payment changes require change payments permission.")
+                if delivery and new in ("Cancelled", "Completed") and notify and not cash:
+                    if not all(request.user.has_perm("bakery.change_" + name)
+                               for name in ("orders", "deliveries")):
+                        raise forms.ValidationError("Linked changes require order and delivery permissions.")
+                return data
+        return AuthorizedForm
+
+    def save_model(self, request, obj, form, change):
+        workflow.apply(request, obj, form)
 
 
 class StatusForm(forms.ModelForm):
@@ -101,6 +122,8 @@ class StatusForm(forms.ModelForm):
 
 
 class OrderStatusForm(StatusForm):
+    confirm_cash = forms.BooleanField(required=False, label="Confirm cash collected",
+        help_text="Only tick after receiving the full cash amount on a completed demo order.")
     order_status = forms.ChoiceField(choices=[("", "Choose status")] + [(v, v) for v in ORDER_STATES])
 
     class Meta:
@@ -115,21 +138,12 @@ class DeliveryStatusForm(StatusForm):
         model = m.Deliveries
         fields = ("delivery_status", "employee", "scheduled_date", "delivered_date", "tracking_code")
 
-    def clean(self):
-        data = super().clean()
-        status = data.get("delivery_status")
-        day = data.get("delivered_date")
-        if day and day > datetime.now(ZoneInfo("Asia/Kolkata")).date():
-            self.add_error("delivered_date", "Delivery completion cannot be in the future.")
-        elif status == "Delivered" and not day and "delivered_date" not in self.errors:
-            self.add_error("delivered_date", "Enter the actual delivery date.")
-        elif day and status and status != "Delivered":
-            self.add_error("delivered_date", "Leave this blank until the delivery is marked Delivered.")
-        return data
+    delivered_date = forms.DateField(required=False, widget=admin.widgets.AdminDateWidget,
+        help_text="Leave blank to use today when marking Delivered.")
 
 
 @admin.register(m.Orders)
-class OrdersAdmin(WorkflowAdmin):
+class OrdersAdmin(LinkedAdmin):
     form = OrderStatusForm
     list_display = ('order_id', 'order_date', 'customer', 'order_type', 'final_amount', 'payment_status', 'order_status', 'invoice_pdf')
 
@@ -159,7 +173,7 @@ class PaymentsAdmin(HistoryAdmin):
 
 
 @admin.register(m.Deliveries)
-class DeliveriesAdmin(WorkflowAdmin):
+class DeliveriesAdmin(LinkedAdmin):
     form = DeliveryStatusForm
     list_display = ('tracking_code', 'order', 'employee', 'scheduled_date', 'delivery_status')
     search_fields = ('tracking_code', '=order__order_id', 'delivery_address')

@@ -100,6 +100,14 @@ def money(x):
 
 
 def checkout(customer, d):
+    key = d.get("request_id")
+    require(isinstance(key, str) and re.fullmatch(r"[0-9a-f]{32}", key),
+            "Refresh the shop before checking out.")
+    reference_code = f"DEMO-{customer.pk}-{key}"
+    m.Customers.objects.select_for_update().get(pk=customer.pk)
+    previous = m.Payments.objects.filter(customer=customer, payment_reference=reference_code).first()
+    if previous:
+        return previous.order_id
     service, method = d['service'], d['method']
     require(service in ('Delivery','Takeaway') and method in ('Cash','UPI','Card'))
     address = d.get('address','').strip() if service == 'Delivery' else None
@@ -136,7 +144,7 @@ def checkout(customer, d):
                    payment_status='Pending' if cash else 'Paid', notes=d['name']+' | '+d['phone'])
     for line in lines:
         insert(m.OrderItems, order=order, **line)
-    insert(m.Payments, order=order, customer=customer, payment_reference='DEMO-'+token_hex(8),
+    insert(m.Payments, order=order, customer=customer, payment_reference=reference_code,
            payment_method=method, amount_paid=0 if cash else total, payment_date=today(),
            payment_status='Pending' if cash else 'Completed', notes='Classroom simulation only')
     if address:

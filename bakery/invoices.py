@@ -101,7 +101,7 @@ def download(request, pk):
     return response
 
 
-def email_invoice(pk, recipient):
+def email_invoice(pk, recipient, update=None):
     # The demo accepts unverified account emails. Restrict sending to approved addresses.
     approved = {s.strip().lower() for s in os.getenv("INVOICE_RECIPIENTS", "").split(",") if s.strip()}
     if recipient.lower() not in approved:
@@ -115,13 +115,16 @@ def email_invoice(pk, recipient):
             "django.core.mail.backends.smtp.EmailBackend", host="smtp.gmail.com",
             port=587, use_tls=True, timeout=8, username=sender,
             password=os.environ["INVOICE_APP_PASSWORD"].replace(" ", ""))
+        intro = update or "Thank you for your order! Your invoice is attached."
+        kind = "Order update" if update else "Demo order"
         message = EmailMessage(
-            f"Maison Crème | Demo order {number(order)}",
-            f"Thank you for your order! Your invoice is attached.\n\n"
+            f"Maison Crème | {kind} {number(order)}",
+            f"{intro}\n\n"
             f"Total: INR {order.final_amount:,.2f}\nPayment: {order.payment_status}\n"
             "Classroom simulation only. No real payment was collected.",
             f"Maison Crème <{sender}>", [recipient], connection=connection)
-        message.attach(number(order)+".pdf", pdf(order), "application/pdf")
+        if not update:
+            message.attach(number(order)+".pdf", pdf(order), "application/pdf")
         if not message.send():
             log.warning("Invoice not sent for order %s", pk)
     except Exception as exc:

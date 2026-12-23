@@ -107,11 +107,21 @@ function account(register=false){
 }
 const logout='<button class="under" onclick="signout()">Sign out</button>'
 async function signout(){sessionStorage.removeItem('next');await post('logout',{});await refresh();go('home')}
+function timeline(order, delivery){
+ const norm = value => String(value || '').trim().replace(/\.+$/, '').toLowerCase()
+ const state = norm(order.status), journey = norm(delivery?.status)
+ if(state==='cancelled' || journey==='cancelled') return '<p>Order cancelled</p>'
+ const stages = ['Pending','Processing','Baking','Ready',...(delivery?['Out for Delivery']:[]),'Completed']
+ const index = stages.findIndex(x=>norm(x)===(journey==='out for delivery'?journey:state))
+ if(index<0) return ''
+ return '<ol aria-label="Order stages" style="display:flex;gap:10px;flex-wrap:wrap;padding:0;list-style:none">'+stages.map((x,i)=>
+   '<li style="padding:5px 9px;border-radius:6px;'+(i===index?'background:#412b21;color:white':'background:#f4eee4')+'"'+(i===index?' aria-current="step"':'')+'>'+x+'</li>').join('')+'</ol>'
+}
 function orders(){
  let list=D.orders.slice().reverse().filter(o=>!arg||o.order_id==arg)
  return `<section class="wrap narrow">${tag('My Maison')}<h1>${route=='confirmed'?'Order confirmed':arg?'Track your order':'Order history'}</h1>${list.map(o=>{
  let id=o.order_id,delivery=D.deliveries.find(d=>d.order_id==id)
- return `<aside><div class="row"><h3>Order #${id}</h3><b>${esc(o.status)}</b></div><p>${o.ordered_on} · ${esc(o.service)} · ${money(o.total)}</p><p><a class="under" href="/invoice/${id}/" download>Download invoice (PDF)</a> ${navigator.share && navigator.canShare ? ` · <button type="button" class="under" data-share-invoice="${id}">Share PDF</button>` : ''}</p>${arg?`<progress value="${['Cancelled','Pending','Processing','Baking','Ready','Completed'].indexOf(o.status)}" max="5"></progress><p>${delivery?'Delivery · '+esc(delivery.status)+' · '+esc(delivery.tracking)+' · '+esc(delivery.address):'Pickup · '+address}</p>${D.order_items.filter(x=>x.order_id==id).map(x=>`<div class="line">${img(product(x.product_id).photo)}${esc(product(x.product_id).name)} × ${x.quantity} ${esc(x.inscription)}</div>`).join('')}${D.payments.filter(x=>x.order_id==id).map(x=>`<p>Demo payment · ${esc(x.method)} · ${esc(x.status)}</p>`).join('')}${link('orders','All orders','under')} · ${link('feedback','Leave feedback','under')}`:btn('track/'+id,'Track order')}</aside>`}).join('')||'<p>No orders found.</p>'}${btn('collections','Continue shopping')}</section>`
+ return `<aside><div class="row"><h3>Order #${id}</h3><b>${esc(o.status)}</b></div><p>${o.ordered_on} · ${esc(o.service)} · ${money(o.total)}</p><p><a class="under" href="/invoice/${id}/" download>Download invoice (PDF)</a> ${navigator.share && navigator.canShare ? ` · <button type="button" class="under" data-share-invoice="${id}">Share PDF</button>` : ''}</p>${arg?`${timeline(o,delivery)}<p>${delivery?'Delivery · '+esc(delivery.status)+' · '+esc(delivery.tracking)+' · '+esc(delivery.address):'Pickup · '+address}</p>${D.order_items.filter(x=>x.order_id==id).map(x=>`<div class="line">${img(product(x.product_id).photo)}${esc(product(x.product_id).name)} × ${x.quantity} ${esc(x.inscription)}</div>`).join('')}${D.payments.filter(x=>x.order_id==id).map(x=>`<p>Demo payment · ${esc(x.method)} · ${esc(x.status)}</p>`).join('')}${link('orders','All orders','under')} · ${link('feedback','Leave feedback','under')}`:btn('track/'+id,'Track order')}</aside>`}).join('')||'<p>No orders found.</p>'}${btn('collections','Continue shopping')}</section>`
 }
 function feedback(){
  let ids=D.orders.filter(o=>!D.customer_feedback.some(x=>x.order_id===o.order_id))
@@ -138,11 +148,21 @@ document.addEventListener('submit',async e=>{
  e.preventDefault()
  let f=e.target,a=f.dataset.action,data=new FormData(f),d=Object.fromEntries(data),b=f.querySelector('button.btn')
  if(a=='add'){add(+arg,+d.qty,d.inscription);return}
+ if(b.disabled) return
  b.disabled=true
  try{
  
+ if(a==='checkout'){
+  const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([D.me.email,d,cart])))
+  const fingerprint=Array.from(new Uint8Array(hash)).join('-')
+  if(sessionStorage.maisonFingerprint!==fingerprint || !sessionStorage.maisonRequest){
+   sessionStorage.maisonRequest=crypto.randomUUID().replaceAll('-','')
+   sessionStorage.maisonFingerprint=fingerprint
+  }
+  d.request_id=sessionStorage.maisonRequest
+ }
  let r=await post(a,a=='cake_requests'?data:a=='checkout'?{...d,items:cart,total:totals().Total}:d)
- if(a=='checkout'){cart=[];persist()}
+ if(a=='checkout'){cart=[];persist();sessionStorage.removeItem('maisonRequest')}
  await refresh()
  if(a=='checkout')go('confirmed/'+r.id)
 
