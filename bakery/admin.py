@@ -313,8 +313,59 @@ class SuppliersAdmin(BakeryAdmin):
     list_filter = ('status', 'city')
 
 
+from . import receiving
+
+
+class PurchaseLines(admin.StackedInline):
+    model = m.PurchaseItems
+    formset = receiving.Lines
+    fields = ('ingredient', 'quantity', 'unit', 'unit_price', 'discount_amount',
+              'batch_number', 'expiry_date', 'notes')
+    extra = 0
+    min_num = 1
+
+    def get_formset(self, request, obj=None, **kwargs):
+        return super().get_formset(request, obj, validate_min=True, **kwargs)
+
+
 @admin.register(m.Purchases)
-class PurchasesAdmin(WorkflowAdmin):
+class PurchasesAdmin(BakeryAdmin):
+    actions = None
+
+    def has_add_permission(self, request):
+        return super().has_add_permission(request) and request.user.has_perm('bakery.add_purchaseitems')
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return (obj is None or obj.purchase_status == 'Ordered') and super().has_change_permission(request, obj)
+
+    def get_inlines(self, request, obj):
+        return [] if obj else [PurchaseLines]
+
+    def get_readonly_fields(self, request, obj=None):
+        if not obj:
+            return ('purchase_status', 'total_cost')
+        return [f.name for f in self.model._meta.fields if f.name not in self.editable_fields] + ['items_summary']
+
+    @admin.display(description='Items on invoice')
+    def items_summary(self, obj):
+        return ' | '.join(f'{i.ingredient} x {i.quantity} {i.unit} (INR {i.line_total})'
+                          for i in obj.purchaseitems_set.select_related('ingredient').all())
+
+    def get_form(self, request, obj=None, **kwargs):
+        if obj:
+            kwargs['form'] = receiving.ReceiptForm
+        return super().get_form(request, obj, **kwargs)
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.purchase_status = 'Ordered'
+        super().save_model(request, obj, form, change)
+        if change and obj.purchase_status == 'Received':
+            receiving.post(obj, form.receipt)
+            self.message_user(request, f'Received {len(form.receipt[1])} item(s) into inventory.')
     list_display = ('invoice_number', 'supplier', 'purchase_date', 'total_cost', 'purchase_status')
     search_fields = ('invoice_number', 'supplier__supplier_name')
     list_filter = ('purchase_status', 'purchase_date')
