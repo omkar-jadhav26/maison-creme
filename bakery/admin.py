@@ -1,6 +1,7 @@
 """Django administration for the existing Maison Crème MySQL tables."""
 from django.contrib import admin
 from . import models as m
+from . import production
 
 admin.site.site_header = "Maison Crème Studio"
 admin.site.site_title = "Maison Crème"
@@ -198,14 +199,22 @@ class IngredientsAdmin(BakeryAdmin):
 
 @admin.register(m.Inventory)
 class InventoryAdmin(HistoryAdmin):
-    list_display = ('ingredient', 'quantity_in_stock', 'unit', 'reorder_level', 'stock_status', 'expiry_date')
+    @admin.display(description='Quantity in stock', ordering='quantity_in_stock')
+    def balance(self, obj):
+        return production.number(obj.quantity_in_stock)
+
+    list_display = ('ingredient', 'balance', 'unit', 'reorder_level', 'stock_status', 'expiry_date')
     search_fields = ('ingredient__ingredient_name', 'storage_location')
     list_filter = ('stock_status', 'unit')
 
 
 @admin.register(m.StockTransactions)
 class StockTransactionsAdmin(HistoryAdmin):
-    list_display = ('ingredient', 'transaction_type', 'quantity', 'unit', 'transaction_date', 'recorded_by')
+    @admin.display(description='Quantity', ordering='quantity')
+    def movement(self, obj):
+        return production.number(obj.quantity)
+
+    list_display = ('ingredient', 'transaction_type', 'movement', 'unit', 'transaction_date', 'recorded_by')
     search_fields = ('ingredient__ingredient_name', 'remarks')
     list_filter = ('transaction_type', 'transaction_date')
 
@@ -224,8 +233,74 @@ class RecipeIngredientsAdmin(BakeryAdmin):
     list_filter = ('is_optional', 'unit')
 
 
+from django.contrib import messages
+from django.utils import timezone
+
+
+class BatchForm(forms.ModelForm):
+    class Meta:
+        model = m.ProductionBatches
+        fields = '__all__'
+
+    def clean(self):
+        data = super().clean()
+        if self.errors:
+            return data
+        status = data.get('batch_status')
+        if self.instance._state.adding:
+            old = None
+        else:
+            current = m.ProductionBatches.objects.select_for_update().get(pk=self.instance.pk)
+            old = current.batch_status
+            if old in ('COMPLETED', 'CANCELLED'):
+                raise forms.ValidationError('This batch is closed. Refresh the page.')
+        moves = {None: ('PLANNED', 'IN_PROGRESS'),
+                 'PLANNED': ('PLANNED', 'IN_PROGRESS', 'CANCELLED'),
+                 'IN_PROGRESS': ('IN_PROGRESS', 'COMPLETED', 'CANCELLED')}
+        if status not in moves.get(old, ()):
+            raise forms.ValidationError('Save as IN_PROGRESS before completing a batch.')
+        if status != 'COMPLETED' and data.get('produced_quantity'):
+            raise forms.ValidationError('Enter actual output only when completing the batch.')
+        return data
+
+    def _post_clean(self):
+        saved_status = self.instance.batch_status
+        super()._post_clean()
+        if not self.errors and self.cleaned_data.get('batch_status') == 'COMPLETED':
+            try:
+                self.stock_plan = production.plan(self.instance)
+            except forms.ValidationError as exc:
+                self.add_error(None, exc)
+        # Admin permissions inspect the model instance again while rendering errors.
+        # Keep submitted values in the bound form, but restore the persisted status.
+        if self.errors:
+            self.instance.batch_status = saved_status
+
+
 @admin.register(m.ProductionBatches)
 class ProductionBatchesAdmin(BakeryAdmin):
+    form = BatchForm
+    readonly_fields = ('completion_time',)
+    actions = None
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return (obj is None or obj.batch_status not in ('COMPLETED', 'CANCELLED')) and super().has_change_permission(request, obj)
+
+    def get_readonly_fields(self, request, obj=None):
+        fixed = ('recipe', 'batch_code') if obj else ()
+        return self.readonly_fields + fixed
+
+    def save_model(self, request, obj, form, change):
+        if obj.batch_status == 'COMPLETED':
+            obj.completion_time = timezone.now()
+        super().save_model(request, obj, form, change)
+        if obj.batch_status == 'COMPLETED':
+            for alert in production.consume(obj, form.stock_plan):
+                self.message_user(request, alert, level=messages.WARNING)
+
     list_display = ('batch_code', 'recipe', 'planned_quantity', 'produced_quantity', 'production_date', 'batch_status')
     search_fields = ('batch_code', 'recipe__recipe_name')
     list_filter = ('batch_status', 'production_date')

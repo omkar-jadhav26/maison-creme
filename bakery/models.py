@@ -222,7 +222,7 @@ class Ingredients(models.Model):
 class Inventory(models.Model):
     inventory_id = models.AutoField(primary_key=True)
     ingredient = models.OneToOneField(Ingredients, models.PROTECT)
-    quantity_in_stock = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'), validators=[MinValueValidator(0)])
+    quantity_in_stock = models.DecimalField(max_digits=14, decimal_places=6, default=Decimal('0.00'), validators=[MinValueValidator(0)])
     unit = models.CharField(max_length=100, default='kg')
     reorder_level = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('10.00'))
     max_stock_level = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('100.00'))
@@ -485,7 +485,7 @@ class StockTransactions(models.Model):
     transaction_id = models.AutoField(primary_key=True)
     ingredient = models.ForeignKey(Ingredients, models.PROTECT)
     transaction_type = models.CharField(max_length=10, choices=[('IN', 'IN'), ('OUT', 'OUT'), ('ADJUSTMENT', 'ADJUSTMENT')])
-    quantity = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal('0.01'))])
+    quantity = models.DecimalField(max_digits=14, decimal_places=6, validators=[MinValueValidator(Decimal('0.000001'))])
     unit = models.CharField(max_length=20)
     transaction_date = models.DateTimeField(blank=True, null=True, default=timezone.now)
     reference_type = models.CharField(max_length=30, blank=True, null=True)
