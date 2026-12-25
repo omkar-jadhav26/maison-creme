@@ -47,6 +47,7 @@ def deliver(email, purpose, code):
 
 def eligible(email, purpose):
     addresses = {v.strip().lower() for v in os.getenv('INVOICE_RECIPIENTS','').split(',')}
+    addresses.update(v.strip().lower() for v in os.getenv('OTP_RECIPIENTS', '').split(',') if v.strip())
     if email not in addresses:
         return False
     accounts = m.UserAccounts.objects.filter(login_email__iexact=email)
