@@ -10,7 +10,7 @@ import re
 from PIL import Image, ImageOps
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
-from django.contrib.auth.password_validation import validate_password
+from . import access
 from django.core.exceptions import ValidationError, RequestDataTooBig
 from django.core.validators import validate_email
 from django.db import transaction, IntegrityError
@@ -44,9 +44,11 @@ def insert(model, **data):
 def account(request):
     key = request.session.get('maison_account')
     if key:
-        return m.UserAccounts.objects.select_related('customer').filter(
+        user = m.UserAccounts.objects.select_related('customer').filter(
             pk=key, account_role='Customer', account_status='Active', customer__status='Active'
         ).first()
+        if user and access.constant_time_compare(request.session.get('customer_stamp', ''), access.stamp(user)):
+            return user
 
 
 @never_cache
@@ -195,32 +197,49 @@ def reference(request, pk):
 def perform(request, action, d):
     a = account(request)
     customer = a.customer if a else None
-    if action in ('login','register','profile','messages','newsletter','cake_requests'):
+    if action in ('code','reset','login','register','profile','messages','newsletter','cake_requests'):
         email = d['email'].strip().lower()
         validate_email(email)
         d['email'] = email
+    if action == 'code':
+        return access.issue(email, d['purpose'])
+    if action in ('reset', 'register'):
+        if not access.consume(email, action, d.get('code', '')):
+            # Return normally so failed attempts commit. Validation exceptions roll back.
+            return {'error': 'Invalid or expired code. Check the latest email or request a new code.'}
+        require(access.eligible(email, action), 'Check the address or sign in to your existing account.')
+    if action == 'reset':
+        user = m.UserAccounts.objects.select_for_update().get(login_email__iexact=email,
+            account_role='Customer', account_status='Active', customer__status='Active')
+        access.password(d, user.customer)
+        user.password_hash = make_password(d['password'])
+        user.save(update_fields=['password_hash'])
+        return {'ok': True}
     if action in ('register','profile'):
         require(re.fullmatch(r'[+() 0-9-]{7,20}', d['phone']), 'Check your phone number.')
         if action == 'register':
-            validate_password(d['password'])
-            customer = m.Customers()
-        require(customer, 'Please sign in.')
+            customer = m.Customers(email=email)
+        else:
+            require(a and email == a.login_email.lower() == customer.email.lower(),
+                    'Sign in with your account email. Email changes are disabled.')
         for k in PROFILE:
-            setattr(customer,k,d.get(k) or None)
+            if k != 'email':
+                setattr(customer,k,d.get(k) or None)
         customer.full_clean()
+        if action == 'register':
+            access.password(d, customer)
         customer.save()
         if action == 'register':
             a = insert(m.UserAccounts, customer=customer, login_email=email, password_hash=make_password(d['password']))
-        else:
-            a.login_email = email
-            a.full_clean()
-            a.save(update_fields=['login_email'])
     elif action == 'login':
         a = m.UserAccounts.objects.filter(login_email__iexact=email, account_status='Active',
             account_role='Customer', customer__status='Active').first()
+        if not a:
+            make_password(d['password'])
         require(a and check_password(d['password'],a.password_hash), 'Check your email and password.')
     elif action == 'logout':
         request.session.pop('maison_account',None)
+        request.session.pop('customer_stamp',None)
         request.session.cycle_key()
     elif action == 'messages':
         insert(m.ContactMessages, sender_name=d['name'], email=email, message=d['message'])
@@ -241,6 +260,7 @@ def perform(request, action, d):
     if action in ('register','login'):
         request.session.cycle_key()
         request.session['maison_account'] = a.pk
+        request.session['customer_stamp'] = access.stamp(a)
     return {'ok':True}
 
 
@@ -248,7 +268,8 @@ def perform(request, action, d):
 def submit(request,action):
     try:
         data = json.loads(request.body) if request.content_type=='application/json' else request.POST.dict()
-        return JsonResponse(perform(request,action,data))
+        result = perform(request,action,data)
+        return JsonResponse(result,status=400 if 'error' in result else 200)
     except ValidationError as exc:
         message = exc.messages[0]
     except IntegrityError:

@@ -100,11 +100,41 @@ function field(k,type='text',v='',title=label(k)){
 function form(a,s,b){return `<form data-action="${a}">${s}<button class="btn">${b}</button></form>`}
 const contactFields=()=>field('name')+field('email','email')
 function cakes(){return split(14,tag('The cake atelier')+'<h1>Your celebration</h1>'+form('cake_requests',contactFields()+field('occasion','Birthday|Anniversary|Wedding|Other')+field('flavour','Chocolate|Vanilla|Strawberry|Pistachio')+field('size','500 g|1 kg|2 kg|3 kg|Custom')+field('design','long')+field('instructions','long?')+'<label>Reference image · under 3 MB<input type="file" name="reference" accept="image/png,image/jpeg,image/webp"></label>'+field('required_on','date'),'Send cake request'))}
+let challenge=null
 function account(register=false){
- let m=D.me||{},profile=!!D.me
- let inputs=(register||profile?field('first_name','text',m.first_name)+field('last_name','text',m.last_name)+field('phone','text',m.phone):'')+field('email','email',m.email)+(profile?['street_address','city','postal_code'].map(k=>field(k,'?',m[k])).join(''):field('password','password'))
- return split(profile?12:15,tag('My Maison')+'<h1>'+(profile?'Bonjour, '+esc(m.first_name):register?'Create account':'Welcome back')+'</h1>'+(profile?link('orders','Order history & tracking','under')+' · '+link('feedback','Feedback','under'):'')+form(profile?'profile':register?'register':'login',inputs,profile?'Save profile':register?'Register':'Sign in')+(profile?logout:register?link('login','Already registered? Sign in','under'):link('register','Create an account','under')))
+ const m=D.me
+ const wrap=(heading,content)=>split(m?12:15,tag('My Maison')+'<h1>'+heading+'</h1>'+content)
+ const email=field('email','email')
+ const details=(v={})=>field('first_name','text',v.first_name)+field('last_name','text',v.last_name)+field('phone','tel',v.phone)
+ if(m) return wrap('Bonjour, '+esc(m.first_name),link('orders','Order history & tracking','under')+' · '+link('feedback','Feedback','under')+
+   form('profile',details(m)+field('email','email',m.email).replace('<input ','<input readonly ')+['street_address','city','postal_code'].map(k=>field(k,'?',m[k])).join(''),'Save profile')+logout)
+ if(!register && route!='reset')return wrap('Welcome back',form('login',email+field('password','password'),'Sign in')+
+   link('reset','Forgot password?','under')+' · '+link('register','Create an account','under'))
+ const purpose=register?'register':'reset', back=link('login','Back to sign in','under')
+ if(challenge?.purpose!==purpose)return wrap(register?'Create account':'Reset password',
+   '<p>Use an approved demo email. We’ll send an eight-digit code if the address is eligible.</p>'+
+   form('code',email+'<input type="hidden" name="purpose" value="'+purpose+'">','Send code')+back)
+ const address=esc(challenge.email)
+ return wrap('Check your email','<p>If eligible, '+address+' will receive a code valid for 10 minutes. Use the latest code.</p>'+
+   '<button type="button" class="under" id="resend">Resend code</button> · <button type="button" class="under" id="changeEmail">Change email</button>'+
+   '<p role="status" id="codeStatus"></p>'+
+   form(purpose,'<input type="hidden" name="email" value="'+address+'">'+
+   '<label>Email code<input required name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8"></label>'+
+   (register?details():'')+'<p>Use 12–128 characters. Avoid common passwords and personal details.</p>'+
+   ['password','confirm_password'].map(k=>field(k,'password').replace('minlength="8"','minlength="12" autocomplete="new-password"').replace('maxlength="255"','maxlength="128"')).join(''),
+   register?'Verify and register':'Reset password')+back)
 }
+document.addEventListener('click',async e=>{
+ if(e.target.id==='changeEmail'){challenge=null;render()}
+ if(e.target.id!=='resend'||!challenge)return
+ const out=$('#codeStatus')
+ e.target.disabled=true
+ try{
+  await post('code',challenge)
+  out.textContent='Wait at least 60 seconds between requests. Up to five codes per hour.'
+ }catch(err){out.textContent=err.message}
+ finally{e.target.disabled=false}
+})
 const logout='<button class="under" onclick="signout()">Sign out</button>'
 async function signout(){sessionStorage.removeItem('next');await post('logout',{});await refresh();go('home')}
 function timeline(order, delivery){
@@ -137,7 +167,7 @@ function page(){
  case 'story':return storyBlock()+split(13,tag('Our method')+'<h2>Time is an ingredient</h2><p>We rest our dough overnight so each loaf develops a deeper flavour. The next morning, we shape each piece by hand and bake in small batches.</p>'+btn('gallery','Inside the Maison'))
  case 'gallery':return '<section class="wrap center">'+tag('A photo journal')+'<h1>Inside the Maison</h1>'+gallery([12,3,9,13,14,6,8,10,7,0,15,5])+'</section>'
  case 'contact':return split(12,'<h1>Visit us</h1><p>'+address+'<br>'+hours+'<br>bonjour@maisoncreme.example</p>'+form('messages',contactFields()+field('message','long'),'Send message'))
- case 'login':case 'register':case 'account':return account(route=='register')
+ case 'reset':case 'login':case 'register':case 'account':return account(route=='register')
  case 'orders':case 'track':case 'confirmed':return orders()
  case 'feedback':return feedback()
  default:return home()
@@ -162,6 +192,9 @@ document.addEventListener('submit',async e=>{
   d.request_id=sessionStorage.maisonRequest
  }
  let r=await post(a,a=='cake_requests'?data:a=='checkout'?{...d,items:cart,total:totals().Total}:d)
+ if(a=='code'){challenge={purpose:d.purpose,email:d.email.trim()};render();return}
+ if(a=='register'||a=='reset')challenge=null
+ if(a=='reset'){await refresh();go('login');toast('Password updated. Sign in with your new password.');return}
  if(a=='checkout'){cart=[];persist();sessionStorage.removeItem('maisonRequest')}
  await refresh()
  if(a=='checkout')go('confirmed/'+r.id)
@@ -174,6 +207,7 @@ document.addEventListener('submit',async e=>{
 function render(){
  modal.close();slide=0
  ;[route,arg]=(location.hash.slice(1)||'home').split('/')
+ if(!['register','reset'].includes(route))challenge=null
  document.body.className=route=='home'?'landing':route=='studio'?'admin':''
  window.scrollTo(0,0)
  app.innerHTML=header()+'<main>'+page()+'</main>'+footer()

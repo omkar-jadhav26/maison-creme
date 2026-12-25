@@ -549,3 +549,16 @@ class PrivatePhoto(models.Model):
     class Meta:
         managed = False
         db_table = "private_cake_photos"
+
+
+class CustomerCode(models.Model):
+    key = models.CharField(primary_key=True, max_length=64)
+    digest = models.CharField(max_length=64, default='')
+    issued = models.DateTimeField(null=True)
+    window = models.DateTimeField(default=timezone.now)
+    sends = models.IntegerField(default=0)
+    attempts = models.IntegerField(default=0)
+
+    class Meta:
+        managed = False
+        db_table = 'maison_customer_code'
