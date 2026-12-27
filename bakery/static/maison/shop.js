@@ -85,7 +85,7 @@ function bag(check=false){
  if(!cart.length)return split(15,'<h2>Your bag is empty</h2>'+btn('collections','Explore collections'))
  let m=D.me||{}
  return `<section class="wrap"><h1>${check?'Checkout':'Your shopping bag'}</h1><div class="columns"><div>${cart.map((x,i)=>`<div class="line">${img(product(x.id).photo)}<div>${esc(product(x.id).name)} × ${x.qty}<br>${esc(x.note)} ${money(product(x.id).price*x.qty)}</div>${check?'':ib('minus','change('+i+',-1)')+ib('plus','change('+i+',1)')+ib('trash-2','change('+i+',-100)','Remove')}</div>`).join('')}
- ${check?form('checkout',field('name','text',m.first_name+' '+m.last_name)+field('phone','text',m.phone)+field('service','Takeaway|Delivery')+field('address','long?',[m.street_address,m.city,m.postal_code].filter(Boolean).join(', '),'Address for delivery')+field('method','Cash|UPI|Card')+'<p>Simulation only. No money will be taken.</p>','Place demo order'):''}</div>
+ ${check?form('checkout',field('name','text',m.first_name+' '+m.last_name)+field('phone','text',m.phone)+field('service','Takeaway|Delivery')+field('address','long?',[m.street_address,m.city,m.postal_code].filter(Boolean).join(', '),'Address for delivery')+field('method','Cash|Razorpay')+'<p>Razorpay Test Mode · Use test details only. No real money moves.</p>','Place demo order'):''}</div>
  <aside><h3>Order summary</h3>${Object.entries(totals()).map(([k,v])=>`<p class="row">${k}<b>${money(v)}</b></p>`).join('')}${check?link('bag','Edit bag','under'):btn('checkout','Checkout')}</aside></div></section>`
 }
 function field(k,type='text',v='',title=label(k)){
@@ -147,11 +147,68 @@ function timeline(order, delivery){
  return '<ol aria-label="Order stages" style="display:flex;gap:10px;flex-wrap:wrap;padding:0;list-style:none">'+stages.map((x,i)=>
    '<li style="padding:5px 9px;border-radius:6px;'+(i===index?'background:#412b21;color:white':'background:#f4eee4')+'"'+(i===index?' aria-current="step"':'')+'>'+x+'</li>').join('')+'</ol>'
 }
+let checkoutLoader
+async function openTestPayment(info){
+ if(!window.Razorpay){
+  if(!checkoutLoader)checkoutLoader=new Promise((resolve,reject)=>{
+   const s=document.createElement('script')
+   s.src='https://checkout.razorpay.com/v1/checkout.js'
+   s.onload=resolve
+   s.onerror=()=>{checkoutLoader=null;reject(Error('Checkout unavailable. Retry from order history.'))}
+   document.head.appendChild(s)
+  })
+  await checkoutLoader
+ }
+ const {id,key,amount,currency,order_id}=info
+ let submitted=false
+ const checkout=new window.Razorpay({
+  key,amount,currency,order_id,name:'Maison Crème',description:'Test order #'+id,
+  theme:{color:'#482d21'},
+  modal:{ondismiss(){if(!submitted)toast('Payment pending. Check or retry from order history.')}},
+  handler:async result=>{
+   submitted=true
+   try{
+    await post('verify_payment',{...result,id})
+    await refresh()
+    go('confirmed/'+id)
+    toast('Test payment verified.')
+   }catch(err){toast('Check payment status in order history before retrying.')}
+  }
+ })
+ checkout.on('payment.failed',event=>{
+  const error=event?.error || {}
+  const tags=['code','source','step','reason'].map(k=>String(error[k]||'unknown'))
+   .map(v=>/^[a-zA-Z0-9_-]{1,80}$/.test(v)?v:'unknown')
+  console.warn('Test checkout error (code/source/step/reason)',tags.join('/'))
+  toast('Test payment failed. Your order remains pending.')
+ })
+ checkout.open()
+}
+async function paymentAction(button,id,retry){
+ button.disabled=true
+ try{
+  const state=await post('sync_payment',{id})
+  if(state.paid){
+   await refresh()
+   go('confirmed/'+id)
+   toast('Test payment verified.')
+  }else if(retry)await openTestPayment(state)
+  else toast('No captured payment found. You can retry this order.')
+ }catch(err){toast(err.message)}
+ finally{button.disabled=false}
+}
+function paymentTools(id){
+ if(!D.payments.some(p=>p.order_id==id&&p.method==='Razorpay'&&p.status==='Pending'))return ''
+ return `<p>Test payment pending · Your order is saved.</p>
+ <button class="btn" type="button" onclick="paymentAction(this,${Number(id)},true)">Retry payment</button>
+ <button class="under" type="button" onclick="paymentAction(this,${Number(id)},false)">Check payment status</button>`
+}
+
 function orders(){
  let list=D.orders.slice().reverse().filter(o=>!arg||o.order_id==arg)
  return `<section class="wrap narrow">${tag('My Maison')}<h1>${route=='confirmed'?'Order confirmed':arg?'Track your order':'Order history'}</h1>${list.map(o=>{
  let id=o.order_id,delivery=D.deliveries.find(d=>d.order_id==id)
- return `<aside><div class="row"><h3>Order #${id}</h3><b>${esc(o.status)}</b></div><p>${o.ordered_on} · ${esc(o.service)} · ${money(o.total)}</p><p><a class="under" href="/invoice/${id}/" download>Download invoice (PDF)</a> ${navigator.share && navigator.canShare ? ` · <button type="button" class="under" data-share-invoice="${id}">Share PDF</button>` : ''}</p>${arg?`${timeline(o,delivery)}<p>${delivery?'Delivery · '+esc(delivery.status)+' · '+esc(delivery.tracking)+' · '+esc(delivery.address):'Pickup · '+address}</p>${D.order_items.filter(x=>x.order_id==id).map(x=>`<div class="line">${img(product(x.product_id).photo)}${esc(product(x.product_id).name)} × ${x.quantity} ${esc(x.inscription)}</div>`).join('')}${D.payments.filter(x=>x.order_id==id).map(x=>`<p>Demo payment · ${esc(x.method)} · ${esc(x.status)}</p>`).join('')}${link('orders','All orders','under')} · ${link('feedback','Leave feedback','under')}`:btn('track/'+id,'Track order')}</aside>`}).join('')||'<p>No orders found.</p>'}${btn('collections','Continue shopping')}</section>`
+ return `<aside><div class="row"><h3>Order #${id}</h3><b>${esc(o.status)}</b></div><p>${o.ordered_on} · ${esc(o.service)} · ${money(o.total)}</p>${paymentTools(id)}<p><a class="under" href="/invoice/${id}/" download>Download invoice (PDF)</a> ${navigator.share && navigator.canShare ? ` · <button type="button" class="under" data-share-invoice="${id}">Share PDF</button>` : ''}</p>${arg?`${timeline(o,delivery)}<p>${delivery?'Delivery · '+esc(delivery.status)+' · '+esc(delivery.tracking)+' · '+esc(delivery.address):'Pickup · '+address}</p>${D.order_items.filter(x=>x.order_id==id).map(x=>`<div class="line">${img(product(x.product_id).photo)}${esc(product(x.product_id).name)} × ${x.quantity} ${esc(x.inscription)}</div>`).join('')}${D.payments.filter(x=>x.order_id==id).map(x=>`<p>Demo payment · ${esc(x.method)} · ${esc(x.status)}</p>`).join('')}${link('orders','All orders','under')} · ${link('feedback','Leave feedback','under')}`:btn('track/'+id,'Track order')}</aside>`}).join('')||'<p>No orders found.</p>'}${btn('collections','Continue shopping')}</section>`
 }
 function feedback(){
  let ids=D.orders.filter(o=>!D.customer_feedback.some(x=>x.order_id===o.order_id))
@@ -197,6 +254,11 @@ document.addEventListener('submit',async e=>{
  if(a=='reset'){await refresh();go('login');toast('Password updated. Sign in with your new password.');return}
  if(a=='checkout'){cart=[];persist();sessionStorage.removeItem('maisonRequest')}
  await refresh()
+ if(a=='checkout' && r.order_id){
+  go('track/'+r.id)
+  await openTestPayment(r)
+  return
+ }
  if(a=='checkout')go('confirmed/'+r.id)
 
  else if(['login','register'].includes(a)){go(sessionStorage.next||'account');sessionStorage.removeItem('next')}

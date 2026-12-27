@@ -37,6 +37,8 @@ def prepare(form, data):
     dispatch = isinstance(obj, m.Deliveries)
     pk = obj.order_id
     order = m.Orders.objects.select_for_update().get(pk=pk)
+    check(not m.Payments.objects.filter(order_id=pk, payment_method='Razorpay',
+          payment_status='Pending').exists(), 'Awaiting Razorpay confirmation. Check payment before fulfillment.')
     rows = list(m.Deliveries.objects.select_for_update().filter(order_id=pk))
     check(len(rows) == int(order.order_type == "Delivery"),
           "Expected one delivery for a delivery order and none for takeaway. Review the records.")

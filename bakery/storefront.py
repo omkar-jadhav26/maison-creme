@@ -10,7 +10,7 @@ import re
 from PIL import Image, ImageOps
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
-from . import access
+from . import access, gateway
 from django.core.exceptions import ValidationError, RequestDataTooBig
 from django.core.validators import validate_email
 from django.db import transaction, IntegrityError
@@ -54,7 +54,10 @@ def account(request):
 @never_cache
 @require_GET
 def home(request):
-    return render(request, 'maison/home.html')
+    response = render(request, 'maison/home.html')
+    # Keep the test checkout's bank window connected to the storefront.
+    response['Cross-Origin-Opener-Policy'] = 'same-origin-allow-popups'
+    return response
 
 
 @never_cache
@@ -111,7 +114,7 @@ def checkout(customer, d):
     if previous:
         return previous.order_id
     service, method = d['service'], d['method']
-    require(service in ('Delivery','Takeaway') and method in ('Cash','UPI','Card'))
+    require(service in ('Delivery','Takeaway') and method in ('Cash',gateway.METHOD))
     address = d.get('address','').strip() if service == 'Delivery' else None
     require(service != 'Delivery' or address, 'Please enter a delivery address.')
     require(d['name'].strip() and re.fullmatch(r'[+() 0-9-]{7,20}', d['phone']))
@@ -143,17 +146,18 @@ def checkout(customer, d):
     cash = method == 'Cash'
     order = insert(m.Orders, customer=customer, order_type=service, total_amount=subtotal,
                    discount_amount=discount, tax_amount=tax, final_amount=total, delivery_address=address,
-                   payment_status='Pending' if cash else 'Paid', notes=d['name']+' | '+d['phone'])
+                   payment_status='Pending', notes=d['name']+' | '+d['phone'])
     for line in lines:
         insert(m.OrderItems, order=order, **line)
     insert(m.Payments, order=order, customer=customer, payment_reference=reference_code,
-           payment_method=method, amount_paid=0 if cash else total, payment_date=today(),
-           payment_status='Pending' if cash else 'Completed', notes='Classroom simulation only')
+           payment_method=method, amount_paid=0, payment_date=today(),
+           payment_status='Pending', notes='Classroom simulation only' if cash else gateway.create(total))
     if address:
         insert(m.Deliveries, order=order, customer=customer, tracking_code='DEL-'+token_hex(8),
                delivery_address=address, scheduled_date=today())
     from .invoices import email_invoice
-    transaction.on_commit(lambda: email_invoice(order.pk, customer.email))
+    if cash:
+        transaction.on_commit(lambda: email_invoice(order.pk, customer.email))
     return order.pk
 
 
@@ -250,7 +254,14 @@ def perform(request, action, d):
     elif action in ('feedback','checkout'):
         require(customer,'Sign in to continue.')
         if action == 'checkout':
-            return {'id': checkout(customer,d)}
+            pk = checkout(customer, d)
+            if d['method'] == gateway.METHOD:
+                order, oid = gateway.pending(customer, pk)
+                if oid:
+                    return gateway.options(order, oid)
+            else:
+                require(m.Payments.objects.filter(order_id=pk, customer=customer, payment_method='Cash').exists())
+            return {'id': pk}
         order = m.Orders.objects.select_for_update().filter(customer=customer, pk=int(d['order_id'])).first()
         require(order and not m.CustomerFeedback.objects.filter(order=order).exists(), 'Order unavailable or already reviewed.')
         insert(m.CustomerFeedback, order=order, customer=customer, feedback_code='FB-'+token_hex(8),
@@ -268,7 +279,12 @@ def perform(request, action, d):
 def submit(request,action):
     try:
         data = json.loads(request.body) if request.content_type=='application/json' else request.POST.dict()
-        result = perform(request,action,data)
+        if action in ('verify_payment', 'sync_payment'):
+            user = account(request)
+            require(user and user.customer, 'Sign in to continue.')
+            result = gateway.verify(user.customer, data, sync=action == 'sync_payment')
+        else:
+            result = perform(request,action,data)
         return JsonResponse(result,status=400 if 'error' in result else 200)
     except ValidationError as exc:
         message = exc.messages[0]
