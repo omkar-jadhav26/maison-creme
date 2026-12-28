@@ -4,3 +4,4 @@ certifi
 Pillow>=11.3
 tzdata
 reportlab>=4.4.10,<5
+openpyxl==3.1.5

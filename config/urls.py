@@ -17,7 +17,10 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
+from bakery.reports import reports
+
 urlpatterns = [
+    path('admin/reports/', admin.site.admin_view(reports), name='studio_reports'),
     path('admin/', admin.site.urls),
 ]
 

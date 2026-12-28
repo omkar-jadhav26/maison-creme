@@ -1,0 +1,52 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Business reports · Maison Crème</title><link rel="stylesheet" href="{% static 'maison/fonts.css' %}">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf7f0;color:#34251e;font:14px/1.55 Manrope,Arial,sans-serif}
+main,nav{width:min(1150px,92%);margin:auto}header{background:#32221b;color:#fff7e6}
+nav,.line,form,.actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+nav{padding:18px 0}nav b,h1,h2,strong{font:600 26px/1.15 'Cormorant Garamond',Georgia,serif}a{color:inherit;text-underline-offset:4px}
+main{padding:32px 0 54px}h1{font-size:clamp(35px,5vw,52px);margin:7px 0 18px}h2{margin:0;font-size:25px}
+small,label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:#796143}
+button,.actions a,input,select{padding:10px 14px;font:inherit;border:1px solid #dbd0bf;background:#fffefa;border-radius:7px;text-decoration:none;color:inherit}
+form{justify-content:flex-start;align-items:end;margin:12px 0 22px}input,select{display:block;font-size:14px;letter-spacing:0;margin-top:4px;height:43px}
+button{background:#38261d;color:white;cursor:pointer;height:43px}button:hover,.actions a:hover{background:#775135;color:white}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}section{border:1px solid #e7dece;background:#fffefa;padding:21px;border-radius:14px;overflow-wrap:anywhere}
+.grid section:first-child{background:#204c40;color:white}.grid section:first-child :is(small,p){color:#d6eade}
+strong{display:block;font-size:34px;margin:13px 0 6px;font-variant-numeric:lining-nums}
+p{color:#716556;font-size:13px;margin:6px 0}.chart{margin:15px 0}.scroll{overflow:auto;padding:12px 0}
+.bars{display:flex;gap:4px;align-items:end;height:160px;border-bottom:1px solid #ddd0ba;background:repeating-linear-gradient(#ede6da 0 1px,transparent 1px 40px)}
+.bar{flex:1;min-width:12px;max-width:100%;height:100%;display:flex;align-items:end}
+.bar i{width:100%;background:#317565;border-radius:4px 4px 0 0;min-height:2px}.bar:hover i,.bar:focus i{background:#b27930}
+output{font-weight:bold;color:#245345}.panels{grid-template-columns:repeat(2,minmax(0,1fr))}
+table{width:100%;border-collapse:collapse;margin-top:14px}td{padding:10px 0;border-top:1px solid #eee6d8}td:last-child{text-align:right;font-weight:bold;padding-left:10px}
+details{margin:16px 0}summary{cursor:pointer}footer{margin-top:22px}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.panels{grid-template-columns:1fr}section{padding:13px}strong{font-size:25px}.grid{gap:8px}form label{flex:1}input,select{width:100%;min-width:0}nav b{font-size:21px}}
+.plot{height:265px;position:relative;margin:20px 0}
+.actions a[aria-disabled]{opacity:.45;cursor:default}#notice{padding:12px;background:#ffedc7;border-left:4px solid #b57e2b}
+@media(max-width:600px){main{padding-top:18px}.line{gap:6px}.actions{width:100%;gap:5px}.actions a{flex:1;text-align:center}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+form a{grid-column:span 2}input,select{padding:6px;font:14px Arial,sans-serif}
+.plot{height:210px}h1{margin-bottom:8px}.grid section{min-width:0}td{font-size:13px}.chart h2{width:100%}small{font-size:10px}output{font-size:12px}}
+</style></head><body>
+<header><nav><b>Maison Crème</b><a href="{% url 'admin:index' %}">← Studio overview</a></nav></header>
+<main><small>Demo data · INR · India Standard Time</small>
+<div class="line"><h1>Business reports</h1><div class="actions"><a href="?{{ query }}&amp;format=xlsx">↓ XLSX</a><a href="?{{ query }}&amp;format=csv">↓ CSV</a><a href="?{{ query }}&amp;format=pdf">↓ PDF</a></div></div>
+<form><label>From<input type="date" name="start" value="{{ start }}" max="{{ today }}" required></label>
+<label>Through<input type="date" name="end" value="{{ end }}" max="{{ today }}" required></label>
+<label>Group by<select name="grain">{% for g in grains %}<option value="{{ g }}"{% if g == grain %} selected{% endif %}>{{ g|title }}</option>{% endfor %}</select></label>
+<button>Apply dates</button><a href="?">Last 30 days</a></form><p id="notice" role="status" hidden>Filters changed. Select Apply dates to refresh the report and enable downloads.</p>
+<div class="grid">{% for name,value,detail in cards %}<section><small>{{ name }}</small><strong>{{ value }}</strong><p>{{ detail }}</p></section>{% endfor %}</div>
+<section class="chart"><div class="line"><h2>Net sales by {{ grain }}</h2><output id="readout">{{ start }} – {{ end }}</output></div>
+<p>Hover or tap a point to see its value. Weeks start on Monday.</p>
+<div class="plot"><canvas id="trend" role="img" aria-label="Net sales over time. See table below for exact values."></canvas></div>
+{{ series|json_script:"sales-data" }}
+<details><summary>View sales table</summary><table>{% for d,v,h in points %}<tr><td>{{ d }}</td><td>{{ v }}</td></tr>{% endfor %}</table></details></section>
+<div class="grid panels">{% for name,unit,rows in groups %}<section><div class="line"><h2>{{ name }}</h2><small>{{ unit }}</small></div>
+<table>{% for label,value in rows %}<tr><td>{{ label }}</td><td>{{ value }}</td></tr>{% empty %}<tr><td>No matching records</td></tr>{% endfor %}</table></section>{% endfor %}</div>
+<footer><small>How to read this report</small><p>Includes demo transactions. Sales use paid, non-cancelled orders by order date. Tax excluded from sales totals INR {{ tax }}. Payment methods sum completed payments for those orders.</p>
+<p>Estimated gross profit subtracts current product costs from net sales, before expenses. Missing costs or order lines give N/A. Paid expenses appear separately.</p>
+<p>Top products rank up to ten by quantity. Stock shows current balances at or below reorder level. Recipe percentages are the ten highest current allowances. Actual waste is unmeasured.</p></footer></main>
+<script src="{% static 'studio/chart.js' %}"></script>
+<script src="{% static 'studio/reports.js' %}"></script></body></html>
