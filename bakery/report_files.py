@@ -18,12 +18,20 @@ def workbook(data,start,end,grain):
     trend=[(date.fromisoformat(d),number(v)) for d,v,h in data['points']]
     details=[(name,label,number(v) if unit.startswith('INR') else v,unit)
              for name,unit,items in data['groups'] for label,v in items]
+    product_rows = [(r['id'],r['name'],r['units'],r['net'],
+                     r['cost'] if r['cost'] is not None else 'N/A',
+                     r['profit'] if r['profit'] is not None else 'N/A',
+                     r['margin']/100 if r['margin'] is not None else 'N/A',r['basis'])
+                    for r in data['products']]
+    details += [('Review order',str(key),'Check net sales','Order ID') for key in data['issues']]
     book=Workbook()
     book.remove(book.active)
     for name,headers,widths,rows in [
         ('Overview',['Metric','Value'],[42,32],summary),
         ('Sales',['Period start','Net sales (INR)'],[32,40],trend),
-        ('Breakdown',['Section','Item','Value','Unit'],[30,46,31,24],details)]:
+        ('Breakdown',['Section','Item','Value','Unit'],[30,46,31,24],details),
+        ('Profitability',['ID','Product','Units','Net sales','Cost','Est. profit','Margin','Cost source'],
+         [10,35,12,18,18,18,16,35],product_rows)]:
         sh=book.create_sheet(name)
         sh.freeze_panes='A5'
         sh.sheet_view.showGridLines=False
@@ -46,7 +54,7 @@ def workbook(data,start,end,grain):
                 elif isinstance(v,date):
                     cell.number_format='dd mmm yyyy'
                 elif isinstance(v,Decimal):
-                    cell.number_format='0.0%' if row[0]=='Gross margin' else '0' if row[0]=='Paid orders' else '#,##0.00'
+                    cell.number_format='0.00%' if name=='Profitability' and j==7 else '0.0%' if row[0]=='Gross margin' else '0' if row[0]=='Paid orders' else '#,##0.00'
                 cell.font=Font(name='Calibri',size=11,bold=r==4,color='FFFFFF' if r==4 else '30251F')
                 cell.fill=PatternFill('solid',fgColor='215445' if r==4 else 'F6F1E8' if r%2 else 'FFFEFA')
                 cell.alignment=Alignment(vertical='center',wrap_text=True,indent=1,horizontal='left' if isinstance(v,str) else 'right')
@@ -61,7 +69,7 @@ def workbook(data,start,end,grain):
     chart.width,chart.height=13,7
     book['Overview'].add_chart(chart,'A16')
     for i,line in enumerate(['Net sales exclude tax and use paid orders by order date.',
-                             'Gross profit uses current product costs before expenses.',
+                             'Gross profit uses checkout costs or legacy catalogue estimates before expenses.',
                              'Stock and recipe allowances are current.'],12):
         book['Overview'].merge_cells(f'A{i}:B{i}')
         book['Overview'].cell(i,1,line)

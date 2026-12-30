@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, F, Sum
+from django.db.models import Count, F, Sum, Case, When
 from django.db.models.functions import TruncDate
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import render
@@ -14,6 +14,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET
 
 from . import models as m
+from .profitability import analyse, export_rows
 
 IST = ZoneInfo("Asia/Kolkata")
 DAY = timedelta(days=1)
@@ -37,10 +38,12 @@ def build(start, end, grain):
     count = buyers.count()
     returning = buyers.filter(customer_id__in=paid.filter(order_date__lt=lower).values("customer_id")).count()
     lines = m.OrderItems.objects.filter(order__in=orders).exclude(item_status="Cancelled")
-    cost = lines.aggregate(v=Sum(F("product__cost_price") * F("quantity")))["v"]
-    covered = cost is not None and not lines.filter(product__cost_price__isnull=True).exists()
-    covered = covered and not orders.exclude(pk__in=lines.values("order_id")).exists()
-    profit = sales - cost if covered else None
+    # Only legacy items without a snapshot may use the original catalogue estimate.
+    lines = lines.annotate(recorded_cost=Case(
+        When(snapshot__isnull=True, then=F("product__cost_price")),
+        default=F("snapshot__amount")))
+    analysis, profit = analyse(orders, lines)
+    covered = profit is not None
     margin = f"{profit * 100 / sales:.1f}%" if covered and sales > 0 else "N/A"
     cards = [
         ("Net sales", money(sales), "After discounts, before tax"),
@@ -77,7 +80,7 @@ def build(start, end, grain):
         ("Recipe allowances now", "Waste %", [(f"{x.ingredient.ingredient_name} · Recipe #{x.recipe_id}",
          f"{x.wastage_percentage}%") for x in waste.order_by("-wastage_percentage", "pk")[:10]]),
     ]
-    return dict(cards=cards, points=points, groups=groups, tax=money(tax))
+    return dict(cards=cards, points=points, groups=groups, tax=money(tax), **analysis)
 
 
 def export(data, fmt, start, end, grain):
@@ -88,6 +91,7 @@ def export(data, fmt, start, end, grain):
         return workbook(data,start,end,grain)
     rows = [("Summary", name, str(v)) for name, v, _ in data["cards"]]
     rows += [("Summary", "Tax", data["tax"]), ("Summary", "Margin", data["cards"][-1][2])]
+    rows.extend(export_rows(data))
     rows += [(f"Sales per {grain}", d, v) for d, v, _ in data["points"]]
     rows += [(title+" / "+unit, label, str(val)) for title, unit, items in data["groups"] for label, val in items]
     response = HttpResponse(content_type="text/csv; charset=utf-8" if fmt=="csv" else "application/pdf")
@@ -121,7 +125,7 @@ def export(data, fmt, start, end, grain):
                 pdf.setFont("Helvetica",10)
                 pdf.drawString(30,778,f"DEMO    {start} to {end}    IST    /    INR    /    Paid orders by order date")
                 pdf.setFillColorRGB(.22,.16,.13)
-                pdf.drawString(30,22,"Estimated gross profit uses current product costs before expenses. Stock and allowances are current.")
+                pdf.drawString(30,22,"Profit uses checkout costs or legacy catalogue estimates. Expenses are separate.")
                 pdf.drawRightString(565,22,str(pdf.getPageNumber()))
                 y=729
                 if pdf.getPageNumber()==1:

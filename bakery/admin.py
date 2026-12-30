@@ -50,6 +50,7 @@ class CategoriesAdmin(BakeryAdmin):
 
 @admin.register(m.Products)
 class ProductsAdmin(BakeryAdmin):
+    readonly_fields = ("cost_price",)
     list_display = ('product_name', 'product_code', 'category', 'selling_price', 'availability_status', 'is_bestseller')
     search_fields = ('product_name', 'product_code', 'description')
     list_filter = ('category', 'availability_status', 'is_bestseller')

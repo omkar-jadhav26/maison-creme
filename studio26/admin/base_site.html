@@ -24,6 +24,7 @@
 <nav id="mc-side" aria-label="Studio navigation">
 <a href="{% url 'admin:index' %}"><i data-lucide="layout-dashboard"></i>Overview</a>
 {% if user.is_superuser %}<a href="{% url 'studio_reports' %}"><i data-lucide="chart-column"></i>Business reports</a>{% endif %}
+{% if user.is_superuser %}<a href="{% url 'studio_costing' %}"><i data-lucide="calculator"></i>Product costing</a>{% endif %}
 <input type="search" id="mc-find" placeholder="Find a page…" aria-label="Find a page">
 {% studio_menu available_apps as groups %}
 {% for title,links in groups %}<section><h2>{{ title }}</h2>

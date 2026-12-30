@@ -562,3 +562,31 @@ class CustomerCode(models.Model):
     class Meta:
         managed = False
         db_table = 'maison_customer_code'
+
+
+class CostApproval(models.Model):
+    product = models.ForeignKey(Products, models.PROTECT)
+    recipe = models.ForeignKey(Recipes, models.PROTECT)
+    previous = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    approved_at = models.DateTimeField(auto_now_add=True)
+    actor = models.CharField(max_length=150)
+    actor_id = models.BigIntegerField()
+    basis = models.JSONField()
+    revision = models.PositiveIntegerField()
+
+    class Meta:
+        managed = False
+        db_table = 'maison_cost_approval'
+        unique_together = (('product', 'revision'),)
+
+
+class OrderCost(models.Model):
+    item = models.OneToOneField(OrderItems, models.PROTECT, primary_key=True, related_name='snapshot')
+    approval = models.ForeignKey(CostApproval, models.PROTECT, null=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    captured_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = 'maison_order_cost'

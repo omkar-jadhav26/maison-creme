@@ -148,7 +148,10 @@ def checkout(customer, d):
                    discount_amount=discount, tax_amount=tax, final_amount=total, delivery_address=address,
                    payment_status='Pending', notes=d['name']+' | '+d['phone'])
     for line in lines:
-        insert(m.OrderItems, order=order, **line)
+        item = insert(m.OrderItems, order=order, **line)
+        approval = m.CostApproval.objects.filter(product=item.product).order_by("-revision").first()
+        m.OrderCost.objects.create(item=item, approval=approval,
+                                   amount=approval.amount if approval else item.product.cost_price)
     insert(m.Payments, order=order, customer=customer, payment_reference=reference_code,
            payment_method=method, amount_paid=0, payment_date=today(),
            payment_status='Pending', notes='Classroom simulation only' if cash else gateway.create(total))

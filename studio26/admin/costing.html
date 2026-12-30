@@ -1,0 +1,45 @@
+{% load static %}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Product costing · Maison Crème</title><link rel="stylesheet" href="{% static 'maison/fonts.css' %}">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf7ef;color:#31231e;font:14px/1.55 Manrope,Arial,sans-serif}nav,main{width:min(1130px,92%);margin:auto}header{background:#32221c;color:#fff9eb}nav,.row,.inputs{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}nav{padding:17px 0}a{color:inherit;text-underline-offset:4px}nav b,h1,h2,strong{font:600 27px/1.15 'Cormorant Garamond',Georgia,serif}main{padding:34px 0}h1{font-size:clamp(38px,5vw,54px);margin:6px 0 12px}h2{margin:0}small,th,label{font:700 11px/1.5 Manrope,Arial,sans-serif;letter-spacing:1px;text-transform:uppercase;color:#826743}
+.tabs{display:flex;gap:3px;background:#ede7db;padding:4px;border-radius:9px}.tabs a{padding:9px 14px;text-decoration:none;border-radius:6px}.tabs .on,button{background:#34251e;color:white}
+form,section,article{border:1px solid #e3dccf;background:#fffefa;padding:20px;border-radius:14px;margin:16px 0}label{flex:1;min-width:126px}label:first-child{flex:2.4;min-width:min(245px,100%)}input,select,button{display:block;width:100%;margin-top:6px;height:43px;border:1px solid #d9cfbf;padding:8px;border-radius:7px;font:14px Manrope,Arial,sans-serif}button{width:auto;cursor:pointer;padding:0 20px}.inputs{align-items:end}p{margin:10px 0 0;color:#685c50}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}article{margin:0;overflow-wrap:anywhere}article:first-child{background:#1f5042;color:white}article:first-child small{color:#e2ede8}strong{display:block;font-size:33px;margin:8px 0}
+.notice,.errorlist{background:#fff0cd;border-left:3px solid #b48134;padding:12px 16px;margin:12px 0}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;margin-top:15px;font-variant-numeric:tabular-nums}th,td{padding:12px 8px;text-align:left;border-bottom:1px solid #eee6db;white-space:nowrap}th:last-child,td:last-child{text-align:right}td:last-child{font-weight:bold}.rate{color:#206452}#dirty{background:#fff0cd;padding:10px}
+@media(max-width:760px){.cards{grid-template-columns:1fr 1fr}section,article,form{padding:13px}strong{font-size:26px}.inputs label:first-child{flex-basis:100%}button{width:100%}}
+</style></head><body>
+<header><nav><b>Maison Crème</b><a href="{% url 'admin:index' %}">← Studio overview</a></nav></header>
+<main><small>Bakery studio &nbsp; / &nbsp; Estimates in INR</small>
+<div class="row"><h1>Product costing</h1>{% if available %}<div class="tabs"><a class="{% if draft %}on{% endif %}" href="?mode=draft">Draft recipes</a><a class="{% if not draft %}on{% endif %}" href="?mode=received">Received purchases</a></div>{% endif %}</div>
+{% if not options %}<section>No active recipes found.</section>{% else %}
+{% if local_demo %}<p><b>Local practice database · Reset on restart. Approvals only affect this session.</b></p>{% endif %}{% if draft %}Planning only · 38 options for 37 products. Uses sample rates and a fixed purchase snapshot. Egg status and yields need review.{% else %}Active recipes · Latest received purchase by purchase date in this database. Sample rates are excluded.{% endif %}
+<form method="get"><input type="hidden" name="mode" value="{{ mode }}"><div class="inputs">
+<label>Recipe<select name="recipe">{% for k,v in options.items %}<option value="{{ k }}" {% if k == selected %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label>Labour / batch{{ form.labour }}</label><label>Power / batch{{ form.electricity }}</label><label>Packaging / unit{{ form.packaging }}</label><button>Calculate</button></div>
+<p>Enter all three costs for a full estimate. Use 0 for a known zero. Blank means unknown. Calculate only previews the result.</p>
+{{ form.errors }}<p id="dirty" hidden>Inputs changed. Select Calculate to refresh the estimate.</p></form>
+<div id="results">{% if error %}<div class="notice">{{ error }}</div>{% endif %}
+{% if lines %}<div class="row"><h2>{{ name }}</h2><span>Yield · {{ output|floatformat:"-2" }} {{ measure }} &nbsp; / &nbsp; Cost per {{ label }}</span></div>
+{% if missing %}<div class="notice">Missing received prices for {{ missing|join:", " }}. Totals are unavailable.</div>{% endif %}
+{% for warning in warnings %}<div class="notice">{{ warning }}</div>{% endfor %}
+<div class="cards" style="margin-top:16px">
+<article><small>Ingredients / unit</small><strong>{% if ingredients != None %}₹{{ ingredients|floatformat:2 }}{% else %}N/A{% endif %}</strong>{{ label }}</article>
+<article><small>Batch ingredients</small><strong>{% if batch != None %}₹{{ batch|floatformat:2 }}{% else %}N/A{% endif %}</strong>{{ units|floatformat:"-2" }} unit{{ units|pluralize }}</article>
+<article><small>Full cost / unit</small><strong>{% if estimated_unit_cost != None %}₹{{ estimated_unit_cost|floatformat:2 }}{% else %}N/A{% endif %}</strong>Includes entered costs</article>
+<article><small>Catalogue price</small><strong>₹{{ product.selling_price|floatformat:2 }}</strong>{% if margin != None %}Estimated profit ₹{{ profit|floatformat:2 }} · {{ margin|floatformat:2 }}%{% else %}Per selling unit{% endif %}</article></div>
+<section><div class="row"><h2>Cost review</h2><b>Current cost · {% if current != None %}₹{{ current|floatformat:2 }}{% else %}Unknown{% endif %}</b></div>
+{% if draft %}<p>Drafts cannot be approved. Switch to Received purchases to review an active recipe.</p>
+{% elif quote %}<form method="post" action="{% url 'studio_approve' %}">{% csrf_token %}
+<input type="hidden" name="quote" value="{{ quote }}">
+<label style="display:flex;align-items:center;gap:10px"><input style="width:18px;height:18px;margin:0" type="checkbox" name="confirm" value="yes" required>I checked the ingredients, costs and yield. One cake is one selling unit.</label>
+<button>Approve ₹{{ estimated_unit_cost|floatformat:2 }} for future orders</button><p>Review expires in 10 minutes. Earlier orders keep their original estimates.</p></form>
+{% elif warnings or missing %}<p>Approval blocked. Resolve the purchase warnings above.</p>
+{% elif measure|lower != 'cake' %}<p>Approval unavailable until the pack or selling unit is mapped.</p>
+{% elif estimated_unit_cost == None %}<p>Enter all three additional costs and select Calculate to review.</p>
+{% else %}<p>No eligible cost change. Check the current cost and amount.</p>{% endif %}
+{% if history %}<div class="scroll"><table><thead><tr><th>Revision</th><th>Approved by</th><th>Time (IST)</th><th>Previous</th><th>Approved</th></tr></thead><tbody>{% for h in history %}<tr><td>#{{ h.revision }}</td><td>{{ h.actor }}</td><td>{{ h.approved_at|date:"d M Y H:i:s" }}</td><td>{% if h.previous != None %}₹{{ h.previous|floatformat:2 }}{% else %}Unknown{% endif %}</td><td>₹{{ h.amount|floatformat:2 }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</section>
+<section><div class="row"><h2>Batch ingredients</h2><small>Includes waste allowance</small></div>
+<div class="scroll"><table><thead><tr><th>Ingredient</th><th>With waste</th><th>Rate</th><th>Source</th><th>Batch cost</th></tr></thead><tbody>
+{% for ingredient,qty,unit,rate,cost in lines %}<tr><td>{{ ingredient }}</td><td>{{ qty }} {{ unit }}</td><td>{% if rate %}₹{{ rate.value|floatformat:2 }} / {{ rate.unit }}{% else %}—{% endif %}</td><td class="rate">{{ rate.source|default:"Missing" }}</td><td>{% if cost != None %}₹{{ cost|floatformat:2 }}{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><p>Totals use unrounded line amounts. Margin uses catalogue price before discounts and excludes tax. It is hidden when the selling unit is unconfirmed or costs are incomplete.</p></section>{% endif %}</div>
+<script>document.querySelector('form').oninput=()=>{document.getElementById('dirty').hidden=false;document.getElementById('results').hidden=true}</script>
+{% endif %}</main></body></html>

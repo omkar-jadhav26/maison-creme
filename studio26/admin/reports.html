@@ -29,6 +29,19 @@ details{margin:16px 0}summary{cursor:pointer}footer{margin-top:22px}
 form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 form a{grid-column:span 2}input,select{padding:6px;font:14px Arial,sans-serif}
 .plot{height:210px}h1{margin-bottom:8px}.grid section{min-width:0}td{font-size:13px}.chart h2{width:100%}small{font-size:10px}output{font-size:12px}}
+.profit{margin-top:16px}.coverage{background:#e8f1ea;color:#194e40;padding:12px 15px;border-radius:7px;margin:14px 0}
+.profit :is(th,td){text-align:right;padding:12px 7px;font-variant-numeric:tabular-nums}
+.profit :is(th,td):first-child,.profit :is(th,td):last-child{text-align:left}
+.profit td:last-child{font-weight:400;color:#635549;font-size:13px}
+.profit th{color:#735938;background:#f7f1e7;font-size:12px}
+.profit td:first-child,.profit td:nth-child(5){font-weight:700}
+.gain{color:#1f614e}.loss{color:#a03727}.warn{color:#915809}
+@media(max-width:850px){
+.profit :is(table,tbody,tr){display:block}.profit thead{display:none}
+.profit tr{border-top:1px solid #d7cbb9;padding:9px 0}
+.profit td{border:0;display:flex;justify-content:space-between;gap:10px;padding:4px}
+.profit td:first-child{font-size:16px}.profit td[data-label]:before{content:attr(data-label);font-weight:400;color:#66584b;flex-shrink:0}
+.profit td:last-child{text-align:right}}
 </style></head><body>
 <header><nav><b>Maison Crème</b><a href="{% url 'admin:index' %}">← Studio overview</a></nav></header>
 <main><small>Demo data · INR · India Standard Time</small>
@@ -38,6 +51,27 @@ form a{grid-column:span 2}input,select{padding:6px;font:14px Arial,sans-serif}
 <label>Group by<select name="grain">{% for g in grains %}<option value="{{ g }}"{% if g == grain %} selected{% endif %}>{{ g|title }}</option>{% endfor %}</select></label>
 <button>Apply dates</button><a href="?">Last 30 days</a></form><p id="notice" role="status" hidden>Filters changed. Select Apply dates to refresh the report and enable downloads.</p>
 <div class="grid">{% for name,value,detail in cards %}<section><small>{{ name }}</small><strong>{{ value }}</strong><p>{{ detail }}</p></section>{% endfor %}</div>
+<section class="profit" id="profitability">
+<div class="line"><h2>Product profitability</h2><a href="{% url 'studio_costing' %}">Review costs →</a></div>
+{% if products %}
+<p>Ranked by estimated profit for paid orders in the selected dates. Net sales exclude tax and include discounts.</p>
+<div class="coverage"><b>{{ known }} of {{ products|length }} products have a profit estimate</b>
+{% if known != products|length %} · Incomplete costs or order data keep the overall profit unavailable.{% endif %}</div>
+{% endif %}
+{% if issues %}<p class="warn">Check order lines against the net sales for order IDs {{ issues|join:", " }}.</p>{% endif %}
+{% if products %}
+<table><thead><tr><th>Product</th><th>Units</th><th>Net sales</th><th>Cost</th><th>Est. profit</th><th>Margin</th><th>Cost source</th></tr></thead>
+<tbody>{% for p in products %}<tr>
+<td>{{ p.name }}<small> #{{ p.id }}</small></td>
+<td data-label="Units">{{ p.units }}</td>
+<td data-label="Net sales">₹{{ p.net|floatformat:2 }}</td>
+<td data-label="Cost">{% if p.cost != None %}₹{{ p.cost|floatformat:2 }}{% else %}N/A{% endif %}</td>
+<td data-label="Est. profit" class="{% if p.profit == None %}warn{% elif p.profit < 0 %}loss{% else %}gain{% endif %}">{% if p.profit != None %}₹{{ p.profit|floatformat:2 }}{% else %}N/A{% endif %}</td>
+<td data-label="Margin">{% if p.margin != None %}{{ p.margin|floatformat:2 }}%{% else %}N/A{% endif %}</td>
+<td data-label="Cost source">{{ p.basis }}</td></tr>{% endfor %}</tbody></table>
+<p>Legacy estimates use catalogue costs for older sales. Checkout costs stay fixed when a new cost is approved. Expenses are separate and may overlap with production costs.</p>
+{% else %}<p>No eligible order items in this period.</p>{% endif %}
+</section>
 <section class="chart"><div class="line"><h2>Net sales by {{ grain }}</h2><output id="readout">{{ start }} – {{ end }}</output></div>
 <p>Hover or tap a point to see its value. Weeks start on Monday.</p>
 <div class="plot"><canvas id="trend" role="img" aria-label="Net sales over time. See table below for exact values."></canvas></div>
@@ -46,7 +80,7 @@ form a{grid-column:span 2}input,select{padding:6px;font:14px Arial,sans-serif}
 <div class="grid panels">{% for name,unit,rows in groups %}<section><div class="line"><h2>{{ name }}</h2><small>{{ unit }}</small></div>
 <table>{% for label,value in rows %}<tr><td>{{ label }}</td><td>{{ value }}</td></tr>{% empty %}<tr><td>No matching records</td></tr>{% endfor %}</table></section>{% endfor %}</div>
 <footer><small>How to read this report</small><p>Includes demo transactions. Sales use paid, non-cancelled orders by order date. Tax excluded from sales totals INR {{ tax }}. Payment methods sum completed payments for those orders.</p>
-<p>Estimated gross profit subtracts current product costs from net sales, before expenses. Missing costs or order lines give N/A. Paid expenses appear separately.</p>
+<p>Estimated gross profit subtracts checkout costs (or catalogue estimates for older orders without snapshots) from net sales, before expenses. Missing costs or order lines give N/A. Paid expenses appear separately.</p>
 <p>Top products rank up to ten by quantity. Stock shows current balances at or below reorder level. Recipe percentages are the ten highest current allowances. Actual waste is unmeasured.</p></footer></main>
 <script src="{% static 'studio/chart.js' %}"></script>
 <script src="{% static 'studio/reports.js' %}"></script></body></html>

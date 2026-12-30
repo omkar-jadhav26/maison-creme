@@ -14,6 +14,7 @@
 <div class="brand">Maison Crème<small>Studio</small></div>
 <nav><a class="active" href="{% url 'admin:index' %}" aria-current="page"><i data-lucide="layout-dashboard"></i>Overview</a>
 <a href="{% url 'studio_reports' %}"><i data-lucide="chart-column"></i>Business reports</a>
+{% if user.is_superuser %}<a href="{% url 'studio_costing' %}"><i data-lucide="calculator"></i>Product costing</a>{% endif %}
 {% for title,links in d.groups %}<small>{{title}}</small>{% for url,name,icon in links %}<a href="{{url}}"><i data-lucide="{{icon}}"></i>{{name}}</a>{% endfor %}{% endfor %}
 <a href="{% url 'admin:password_change' %}"><i data-lucide="key-round"></i>Change password</a></nav>
 <form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button><i data-lucide="log-out"></i> Log out</button></form>
