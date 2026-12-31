@@ -10,7 +10,7 @@ from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 from . import models as m
-from .costing import Line, Rate, estimate, recipe_estimate, money
+from .costing import Line, Rate, estimate, recipe_estimate, money, selling_pack
 from .reports import IST
 
 
@@ -61,6 +61,9 @@ def costing(request):
         recipe = active[key]
         product = recipe.product
         output, measure, label = recipe.batch_quantity, recipe.batch_unit, 'production unit'
+        pack = selling_pack(recipe)
+        if pack == 5:
+            label = 'pack of 5 cookies'
     form = Inputs(request.GET)
     context = dict(options=options, selected=key, name=options[key], draft=draft,
                    available=bool(data), mode=mode, form=form, output=output,
@@ -72,7 +75,7 @@ def costing(request):
     if form.is_valid():
         try:
             result = (draft_estimate(data,row,form.cleaned_data) if draft else
-                      recipe_estimate(recipe.pk,timezone.localdate(timezone=IST),1,**form.cleaned_data))
+                      recipe_estimate(recipe.pk,timezone.localdate(timezone=IST),pack,**form.cleaned_data))
             context.update(result)
             full = result['estimated_unit_cost']
             context['lines'] = [(n,format(q.normalize(),'f'),u,r,c) for n,q,u,r,c in result['lines']]
@@ -81,7 +84,8 @@ def costing(request):
                 basis = review(request.user,product,recipe,form.cleaned_data,result,last)
                 if basis:
                     context['quote'] = signing.dumps(basis,salt=SALT,compress=True)
-            if ((draft and product.pk not in (3,4)) or cake) and full is not None and product.selling_price>0:
+            if ((draft and product.pk not in (3,4)) or
+                    (not draft and (cake or pack == 5) and not result['warnings'])) and full is not None and product.selling_price>0:
                 context['profit'] = product.selling_price-full
                 context['margin'] = money(100*(product.selling_price-full)/product.selling_price)
         except ValidationError as exc:

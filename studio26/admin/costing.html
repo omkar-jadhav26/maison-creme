@@ -19,6 +19,7 @@ form,section,article{border:1px solid #e3dccf;background:#fffefa;padding:20px;bo
 {{ form.errors }}<p id="dirty" hidden>Inputs changed. Select Calculate to refresh the estimate.</p></form>
 <div id="results">{% if error %}<div class="notice">{{ error }}</div>{% endif %}
 {% if lines %}<div class="row"><h2>{{ name }}</h2><span>Yield · {{ output|floatformat:"-2" }} {{ measure }} &nbsp; / &nbsp; Cost per {{ label }}</span></div>
+{% if demo_receipts %}<div class="notice">Demo receipt prices included. Planning only. Approval disabled.</div>{% endif %}
 {% if missing %}<div class="notice">Missing received prices for {{ missing|join:", " }}. Totals are unavailable.</div>{% endif %}
 {% for warning in warnings %}<div class="notice">{{ warning }}</div>{% endfor %}
 <div class="cards" style="margin-top:16px">
@@ -33,6 +34,8 @@ form,section,article{border:1px solid #e3dccf;background:#fffefa;padding:20px;bo
 <label style="display:flex;align-items:center;gap:10px"><input style="width:18px;height:18px;margin:0" type="checkbox" name="confirm" value="yes" required>I checked the ingredients, costs and yield. One cake is one selling unit.</label>
 <button>Approve ₹{{ estimated_unit_cost|floatformat:2 }} for future orders</button><p>Review expires in 10 minutes. Earlier orders keep their original estimates.</p></form>
 {% elif warnings or missing %}<p>Approval blocked. Resolve the purchase warnings above.</p>
+{% elif demo_receipts %}<p>Use verified purchase prices before approving costs.</p>
+{% elif label == 'pack of 5 cookies' %}<p>Five cookies per selling pack. Approval is available for cakes only.</p>
 {% elif measure|lower != 'cake' %}<p>Approval unavailable until the pack or selling unit is mapped.</p>
 {% elif estimated_unit_cost == None %}<p>Enter all three additional costs and select Calculate to review.</p>
 {% else %}<p>No eligible cost change. Check the current cost and amount.</p>{% endif %}

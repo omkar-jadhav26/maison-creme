@@ -18,6 +18,8 @@ SALT = 'bakery.cost.review.v1'
 def review(user, product, recipe, extras, result, last):
     amount = result['estimated_unit_cost']
     old = last.amount if last else product.cost_price
+    if result.get('demo_receipts'):
+        return None
     if not amount or amount <= 0 or amount >= 100000000 or result['warnings'] or result['missing']:
         return None
     # Pieces may be sold by the pack. Only whole-cake recipes are mapped here.

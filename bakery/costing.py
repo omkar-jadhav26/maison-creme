@@ -1,7 +1,9 @@
 """Read-only batch estimates. All extras are per batch, except packaging per sale."""
 from dataclasses import dataclass
 from decimal import Decimal as D, ROUND_HALF_UP
-from django.db.models import Sum
+from collections import defaultdict
+from django.core.exceptions import ValidationError
+from django.db.models.functions import Trim, Upper
 from .production import convert, require
 from .receiving import price
 from . import models as m
@@ -17,6 +19,7 @@ class Rate:
     unit: str
     source: str
     warning: str = ''
+    demo: bool = False
 
 
 @dataclass(frozen=True)
@@ -46,7 +49,7 @@ def estimate(lines, output, pack, *, labour=None, electricity=None, packaging=No
             require(rate.value > 0, 'Review non-positive ingredient prices.')
             cost = convert(adjusted, line.unit, rate.unit) * rate.value
             total += cost
-            if rate.warning:
+            if rate.warning and rate.warning not in warnings:
                 warnings.append(rate.warning)
         details.append((line.name, adjusted, line.unit, rate, cost))
     require(details, 'No required ingredients.')
@@ -59,6 +62,51 @@ def estimate(lines, output, pack, *, labour=None, electricity=None, packaging=No
                 batch=None if missing else money(total),
                 ingredients=None if missing else money(total / count),
                 estimated_unit_cost=full)
+
+
+def selling_pack(recipe):
+    # The original cookie batch yields pieces. Pack-yield recipes already count packs.
+    if (recipe.product_id == 4 and recipe.recipe_code == 'REC004'
+            and recipe.product.product_name.strip().casefold() == 'butter cookies'
+            and (recipe.batch_unit or '').strip().lower() in ('piece', 'pieces')):
+        return 5
+    return 1
+
+
+def receipt_warnings(receipts):
+    """Compare every line of each selected receipt with its linked inbound stock."""
+    expected, credited = defaultdict(lambda: defaultdict(D)), defaultdict(lambda: defaultdict(D))
+    totals, problems = defaultdict(D), defaultdict(list)
+    items = m.PurchaseItems.objects.filter(purchase_id__in=receipts).select_related('ingredient')
+    for item in items:
+        pk = item.purchase_id
+        try:
+            require(price(item) == item.line_total and item.line_total > 0, 'Invalid line.')
+            totals[pk] += item.line_total
+            expected[pk][item.ingredient_id] += convert(
+                item.quantity, item.unit, item.ingredient.unit_of_measure)
+        except ValidationError:
+            problems[pk].append('invalid purchase line')
+    movements = (m.StockTransactions.objects.filter(reference_id__in=receipts)
+                 .annotate(ref=Upper(Trim('reference_type'))).filter(ref='PURCHASE')
+                 .select_related('ingredient'))
+    for movement in movements:
+        pk = movement.reference_id
+        try:
+            require(movement.transaction_type == 'IN' and movement.quantity > 0, 'Invalid credit.')
+            credited[pk][movement.ingredient_id] += convert(
+                movement.quantity, movement.unit, movement.ingredient.unit_of_measure)
+        except ValidationError:
+            problems[pk].append('invalid stock movement')
+    for pk, receipt in receipts.items():
+        if totals[pk] != receipt.total_cost:
+            problems[pk].append('header differs from line totals')
+        if not credited[pk]:
+            problems[pk].append('no linked stock credit')
+        elif credited[pk] != expected[pk]:
+            problems[pk].append('stock credits differ from purchase lines')
+    return {pk: f"Purchase #{pk} {', '.join(dict.fromkeys(notes))}. Review before approval."
+            for pk, notes in problems.items() if notes}
 
 
 def received_rates(ids, through):
@@ -74,9 +122,7 @@ def received_rates(ids, through):
         group = lots.setdefault(row.ingredient_id, [])
         if not group or row.purchase_id == group[0].purchase_id:
             group.append(row)
-    totals = dict(m.PurchaseItems.objects.filter(
-        purchase_id__in=[g[0].purchase_id for g in lots.values()])
-        .values('purchase_id').annotate(total=Sum('line_total')).values_list('purchase_id', 'total'))
+    warnings = receipt_warnings({g[0].purchase_id: g[0].purchase for g in lots.values()})
     rates = {}
     for key, group in lots.items():
         unit = group[0].ingredient.unit_of_measure
@@ -87,9 +133,9 @@ def received_rates(ids, through):
                     f'Review purchase line {row.pk}.')
             amount += convert(row.quantity, row.unit, unit)
             cost += row.line_total
-        warning = '' if totals[receipt.pk] == receipt.total_cost else (
-            f'Purchase #{receipt.pk} header differs from line totals. Review before approval.')
-        rates[key] = Rate(cost / amount, unit, f'Received #{receipt.pk}', warning)
+        rates[key] = Rate(cost / amount, unit, f'Received #{receipt.pk}',
+                          warnings.get(receipt.pk, ''),
+                          (receipt.invoice_number or '').upper().startswith('DEMO-D6-'))
     return rates
 
 
@@ -104,4 +150,6 @@ def recipe_estimate(recipe_id, through, pack, **extras):
     rates = received_rates([row.ingredient_id for row in rows], through)
     lines = [Line(row.ingredient.ingredient_name, row.quantity_required, row.unit,
                   row.wastage_percentage or D(0), rates.get(row.ingredient_id)) for row in rows]
-    return estimate(lines, recipe.batch_quantity, pack, **extras)
+    result = estimate(lines, recipe.batch_quantity, pack, **extras)
+    result['demo_receipts'] = any(rate.demo for rate in rates.values())
+    return result
